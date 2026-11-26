@@ -83,7 +83,7 @@ export const Chessboard: React.FC<ChessboardProps> = ({
     const isValidKey = (k: any): k is Key => typeof k === 'string' && /^[a-h][1-8]$/.test(k);
     return [
       ...arrows
-        .filter(([orig, dest]) => isValidKey(orig) && isValidKey(dest))
+        .filter(([orig, dest]) => isValidKey(orig) && isValidKey(dest) && orig !== dest)
         .map(([orig, dest, brush]) => ({
           orig: orig as Key,
           dest: dest as Key,

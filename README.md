@@ -1,91 +1,167 @@
-# ♟️ Satranc Akademisi — Chess Academy
+# ♟️ Satranç Akademisi — Interactive Chess Academy & XAI Coach
 
-An interactive, local-first chess training app in Turkish: learn openings,
-practice tactics, analyze with Stockfish, and get human-like coaching from
-Google Gemini — all in the browser, with no backend required.
+<p align="center">
+  <strong>Local-first, zero-backend chess training platform with DecodeChess-style Explainable AI (XAI), Chess.com-style move classification, an unlimited visual opening tree, auto-play opening previews, and a 3,815-opening &amp; 1,312-gambit encyclopedia — all running directly in your browser.</strong>
+</p>
 
-> **Türkçe özet için aşağı kaydırın** / *Scroll down for the Turkish summary.*
+<p align="center">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white&style=flat-square" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&style=flat-square" />
+  <img alt="Vite 8" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white&style=flat-square" />
+  <img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white&style=flat-square" />
+  <img alt="Stockfish WASM" src="https://img.shields.io/badge/Engine-Stockfish_WASM-10B981?style=flat-square" />
+  <img alt="Local First" src="https://img.shields.io/badge/Architecture-100%25_Browser_Local--First-F59E0B?style=flat-square" />
+</p>
 
-## ✨ Features
+> 🇹🇷 **Detaylı Türkçe dokümantasyon için aşağı kaydırın veya [README_TR.md](./README_TR.md) dosyasına göz atın.**
 
-- **♟️ Chess Coach (Satranç Hocası)** — pick your level (beginner/intermediate/
-  advanced) and color; the coach suggests candidate moves, compares yours
-  against the plan, explains ideas and plays the opponent's reply automatically
-- **🤖 AI Grandmaster Coach** — deep, personalized natural-language analysis via
-  the Gemini API. Bring your own key (stored in `localStorage`); falls back
-  transparently to local engines when offline
-- **🔬 Free Board (Serbest Oyun)** — set up any position, explore variants and
-  read live engine evaluations with an evaluation bar
-- **🧩 Puzzles & Traps (Bulmacalar / Tuzak Antrenörü)** — solve tactical and
-  trapping positions
-- **📚 Opening Explorer (Açılış Keşifi)** — embedded master-game statistics as
-  an always-available local archive, optionally enriched live from the
-  [Lichess Masters Explorer](https://lichess.org/api) (works 100% token-free)
-- **🎓 Endgame Academy (Son Oyun Akademisi)** — Syzygy 7-piece tablebase probes
-- **🎯 Middlegame Coach & Strategy Guide** — plan-based middlegame training and
-  strategy tips dataset
-- **📖 Blunder Book** — learn from mistakes with annotated analysis
-- **🗣️ Speech Coach** — voice move announcements and sound feedback
-- **📱 Responsive** — Turkish UI that adapts to mobile and desktop
+---
 
-## 🛠 Tech Stack
+## 🌟 Highlights & Core Modules
 
-| Layer | Tools |
+### 1. 🎯 Opening School & Live XAI Coach (`Açılış Okulu & Koç`)
+A clean, real-time coaching cockpit powered by algorithmic chess intelligence rather than canned text:
+- **🌳 Unlimited Visual Opening Tree (`Görsel Açılış Ağacı`)**
+  - Filter continuations by **⭐ Mainline (`Ana Hat`)**, **🔥 Gambits (`Gambitler`)**, or **🌐 All (`Tümü`)**, with expandable full-branch coverage (no arbitrary 4-move cap).
+  - **Clickable 2nd-Level Sub-Branches:** See the opponent's top responses right beneath each move and click any sub-branch to play both plies atomically into that variation.
+  - Master-game win/draw/loss distribution bars for every candidate branch.
+- **🎬 Auto-Play Preview Mode (`Açılışın Devamını İzle` ↔ `İlk Haline Dön`)**
+  - Click **`▶ İzle`** on any branch or the root position to snapshot your current game, pause engine/bot noise, and watch 6–10 plies of that opening or gambit animate smoothly on the board with sound.
+  - One click on **`↩ İlk Haline Dön`** restores your exact pre-preview board and move history; or click **`🎯 Buradan Devam Et`** to take over right from the previewed position.
+- **🧠 DecodeChess-Style Explainable AI (XAI)**
+  - **Null-Move Threat Radar (`Rakip Ne İstiyor?` — 🔴 Red Arrow):** Thresholded null-move search reveals concrete opponent threats (checkmates, captures, tactical strikes) instead of noisy positional moves.
+  - **Classical Evaluation Deltas (`En İyi Plan & Nedeni` — 🟢 Green Arrow):** Uses pre-NNUE Stockfish `eval` term deltas (`Mobility`, `King Safety`, `Threats`, `Space`, `Pawns`, `Passed Pawns`) combined with `chessops` bitboard/ray-tracing geometry to explain *why* a move works.
+  - **Board Tactical Radar (`Tahta Taktik Radarı`):** Instant bitboard detection of hanging pieces, absolute/relative pins, and active forks highlighted directly on the board.
+  - **Optional Gemini Coach Synthesis:** Bring your own Google AI Studio API key (`localStorage`) for concise, debounced natural-language coaching summaries. Everything works 100% offline without a key.
+
+### 2. 📚 3,815 Opening & 1,312 Gambit Encyclopedia (`Kütüphane`)
+Integrated directly as a sub-tab inside `Açılış Okulu & Koç`:
+- **🌟 Daily Opening & 🔥 Daily Gambit (`Günün Keşifleri`):** Deterministic daily picks that refresh every calendar day, plus **`Rastgele Gambit`** and **`Rastgele Keşfet`** buttons for unlimited discovery.
+- **Instant Search & Smart Filters:** Search across Turkish names, English names, ECO codes, or move sequences (e.g., `Muzio`, `Sicilya`, `Stafford`, `C50`, `f4`), filter by `🔥 Gambit & Saldırı (1.312)`, `1. e4`, `1. d4`, `1. Nf3 / c4`, or `⭐ Favorilerim`, and sort by Popularity, ECO, or Depth.
+- **⭐ Personal Repertoire (Favorites):** Star any opening or gambit to build a persistent personal repertoire saved in `localStorage`.
+- **Live Interactive Preview Board & 1-Click Coach Handoff:** Click any entry to watch it play out step-by-step (`▶ Oynat` / `⏸ Duraklat` / `◀` / `▶` / flip board), then hit **`🎯 Bu Açılışı Canlı Koçta Çalış`** to load it straight into the Live Coach workspace.
+
+### 3. 📊 Chess.com-Style Move Classification & Accuracy Score
+Active across both **Opening School & Coach** and **Free Play Arena**:
+- Every move is automatically graded using book lookup + centipawn loss + mate detection:
+
+| Badge | Category (TR) | Criteria |
+|---|---|---|
+| `📖` | **Kitap Hamlesi** | Theoretical continuation in the 3,815-opening ECO tree |
+| `⭐` | **En İyi Hamle** | Engine top choice or $\le 15$ cp loss |
+| `✅` | **İyi Hamle** | Solid continuation ($16\text{–}50$ cp loss) |
+| `?!` | **Orta / Şüpheli** | Inaccuracy ($51\text{–}110$ cp loss) |
+| `?` | **Hata** | Mistake ($111\text{–}220$ cp loss) |
+| `??` | **Büyük Hata** | Blunder ($> 220$ cp loss or walks into forced mate) |
+
+- **Live Move Rating Strip** directly beneath the board shows the move badge, pawn loss, engine's best alternative, and live **`Doğruluk: %XX`** accuracy score.
+- **Persistent PGN Badges & Category Counters** beside every move in the notation list.
+
+### 4. ⚔️ Free Play & Match Arena (`Serbest Oyun`)
+- Play against **4 Stockfish ELO tiers** (`800`, `1200`, `1600`, `2200+`) or **2-Player Local Mode (`2 Kişilik`)**.
+- Configurable chess clocks (`3 dk Blitz`, `5 dk Blitz`, `10 dk Rapid`, `Süresiz`), toggleable Evaluation Bar, instant Move Hints, Undo, FEN/PGN clipboard export, live Chess.com accuracy tracking, and 1-click **Save to Blunder Book**.
+
+### 5. 🎓 Grandmaster Academy & Tactical Traps (`Akademi & Strateji` / `Tuzaklar & Taktik`)
+- **Endgame Academy (`Oyunsonu — Syzygy`):** 8 interactive multi-step endgame lessons with hints, Stockfish continuation, and Syzygy 7-piece tablebase support.
+- **Middlegame Coach (`Oyun Ortası & Taktik`):** 6 structured middlegame scenarios with playable bot continuation.
+- **Interactive Strategy Guide (`Strateji Rehberi`):** 8 core positional concepts with step-by-step interactive board demonstrations.
+- **Trap Trainer (`Tuzaklar & Taktik`):** 12 validated opening traps with difficulty/side filters and interactive verification, paired with your personal **Blunder Book (`Hata Defteri`)**.
+
+---
+
+## 🏗️ Architecture Overview
+
+```mermaid
+flowchart LR
+    UI["React 19 + Chessground UI"] --> DB["ECO Catalog & Tree Engine (3,815 Openings / 1,312 Gambits)"]
+    UI --> XAI["Board Feature Extractor (chessops Bitboards)"]
+    UI --> SF["Stockfish Web Worker (Best Move & MultiPV)"]
+    UI --> CE["Classic Eval Service (Pre-NNUE UCI eval Deltas)"]
+    UI --> NM["Null-Move Threat Service (Thresholded Red Arrows)"]
+    UI --> MC["Move Classifier & Accuracy Engine"]
+    SF --> MC
+    DB --> MC
+    UI -. Optional BYOK .-> GM["Google Gemini Coach API"]
+```
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technologies |
 |---|---|
-| Framework | React 19 + TypeScript + Vite |
-| Chess logic | [chess.js](https://github.com/jhlywa/chess.js), [chessops](https://github.com/niklasf/chessops), [chessground](https://github.com/lichess-org/chessground) |
-| Engine | Stockfish (WASM, Web Worker) |
-| Tablebases | Syzygy 7-piece (Lichess) |
-| AI Coach | Google Gemini API (user-provided key) |
-| Styling | Tailwind CSS 4 |
+| **Frontend** | React 19, TypeScript 6, Vite 8, Tailwind CSS 4, Lucide Icons |
+| **Chess Core** | [`chess.js`](https://github.com/jhlywa/chess.js), [`chessops`](https://github.com/niklasf/chessops), [`chessground`](https://github.com/lichess-org/chessground) |
+| **Engines** | Local Stockfish WASM/JS Web Workers (Main Analysis, Null-Move Threat, Pre-NNUE Classical `eval`) |
+| **Opening Data** | Embedded 3,815-entry ECO & Gambit catalog + optional Lichess Masters Explorer & Syzygy 7-piece tablebases |
+| **AI Synthesis** | Optional Google Gemini API (Bring Your Own Key in `localStorage`) |
+| **Audio** | Synthesized Web Audio API chess sounds (zero external audio files) |
+
+---
 
 ## 🚀 Getting Started
 
 ```bash
+git clone https://github.com/yawuztas/satranc.git
+cd satranc
 npm install
-npm run dev      # local dev server
-npm run build    # production build (dist/)
+npm run dev      # Start local dev server (http://localhost:5173)
+npm run build    # Type-check & production bundle (dist/)
+npm run lint     # Run oxlint checks
 ```
 
-**Optional:** open ⚙️ Settings and paste your own
-[Google AI Studio](https://aistudio.google.com/) key to enable the AI coach.
-Without a key, every module still runs on local engines.
+> **Optional AI Coach:** Open **⚙️ Ayarlar** (or click `API Anahtarı` inside Live Coach) and paste a free [Google AI Studio](https://aistudio.google.com/) API key. Keys stay strictly in your browser's `localStorage`. Without a key, all chess engines, opening trees, gambit previews, move classifications, and tactical radars work completely offline.
+
+---
 
 ## 📁 Project Structure
 
-```
+```text
 src/
-├── components/   # Chessboard, AcademyView, PuzzlesView, FreeBoard,
-│                 # OpeningExplorer, EndgameAcademy, TrapTrainer, ...
-├── services/     # stockfishService, lichessService, geminiCoachService,
-│                 # blunderBookService, nullMoveService, ...
-├── data/         # openingsDatabase, endgameData, trapsData, ...
-└── utils/        # boardFeatureExtractor, dynamicCoach, tacticalSafety, ...
-scripts/          # opening database generators (Node)
-public/stockfish/ # Stockfish WASM builds
+├── components/
+│   ├── TeacherWorkspace.tsx   # Live XAI Coach, Unlimited Opening Tree, Auto-Play Preview, Move Scoring
+│   ├── OpeningLibrary.tsx     # 3,815 Opening & 1,312 Gambit Encyclopedia, Daily Picks, Favorites, Preview Board
+│   ├── FreeBoard.tsx          # Free Play Arena (800–2200+ ELO Bots, 2P Local, Clocks, Accuracy Scoring)
+│   ├── Chessboard.tsx         # Chessground React wrapper with auto-legal dests & safe arrow rendering
+│   ├── EvaluationBar.tsx      # Smooth Stockfish centipawn / mate evaluation bar
+│   ├── AcademyView.tsx        # Endgame Academy, Middlegame Coach & Strategy Guide
+│   ├── PuzzlesView.tsx        # Trap Trainer (12 validated traps) & Blunder Book
+│   └── Navbar.tsx / SettingsView.tsx
+├── data/
+│   ├── openingsDatabase.ts    # Catalog indexer, Daily selector, Preview line engine, Branch directory
+│   ├── allOpenings.json       # Complete ECO & Gambit dataset
+│   ├── trapsData.ts / endgameData.ts / middlegameData.ts / strategyTipsData.ts
+├── services/
+│   ├── stockfishService.ts    # Main UCI engine & MultiPV worker
+│   ├── nullMoveService.ts     # Deadlock-free Null-Move severe threat detector
+│   ├── classicEvalService.ts  # Pre-NNUE Stockfish classical eval term delta extractor
+│   ├── favoritesService.ts    # Persistent personal repertoire storage
+│   ├── blunderBookService.ts  # Saved mistakes review storage
+│   ├── lichessService.ts      # Offline-safe master stats & optional Lichess Explorer
+│   └── geminiCoachService.ts  # Optional debounced Gemini coaching synthesis
+└── utils/
+    ├── moveClassifier.ts      # Chess.com-style move rating & accuracy percentage engine
+    ├── boardFeatureExtractor.ts # chessops bitboard pins, hanging pieces, forks & move geometry
+    ├── tacticalSafety.ts / sound.ts / speechCoach.ts
+public/stockfish/              # Local Stockfish WASM/JS worker assets
 ```
-
-## 📄 License
-
-All rights reserved. Personal project — see repository settings.
 
 ---
 
 ## 🇹🇷 Türkçe Özet
 
-**Satranç Akademisi**, açılışlar, taktikler ve oyun planlarını etkileşimli bir
-tahtada çalışmak için geliştirilen **yerel öncelikli** bir satranç eğitim
-uygulamasıdır. Türkçe arayüz mobil ve masaüstüne uyumludur.
+**Satranç Akademisi**, tamamen tarayıcıda çalışan (**sunucusuz / yerel öncelikli**), açıklanabilir yapay zekâ (XAI) destekli kapsamlı bir satranç eğitim ve maç platformudur.
 
-- **♟️ Satranç Hocası:** Seviye ve renk seç, aday hamleleri gör, planla
-  karşılaştır; rakibin cevabı otomatik oynanır
-- **🤖 AI Büyükusta:** Gemini API ile derin, kişiselleştirilmiş yorum —
-  anahtar senin (localStorage'da saklanır); anahtar yoksa yerel motorlara düşer
-- **🔬 Serbest Oyun:** Konum kur, varyant incele, motor değerlendirmesi al
-- **🧩 Bulmaca & Tuzak Antrenörü:** Taktik/tuzak pozisyonlarında doğru hamleyi bul
-- **📚 Açılış Keşifi:** Yerel büyükusta arşivi + isteyen için Lichess Masters
-  (token gerekmez, çevrimdışı da çalışır)
-- **🎓 Son Oyun Akademisi:** Syzygy 7 taş tabanları ile bitireg çalışması
+- **🎯 Açılış Okulu & Canlı Koç:** Sınırsız **Görsel Açılış Ağacı** (`Ana Hat`, `Gambitler`, `Tümü`), tek tıkla 2 hamle oynatan **tıklanabilir 2. seviye alt dallar**, **`▶ Devamını İzle` ↔ `↩ İlk Haline Dön`** otomatik önizleme modu, **Null-Move Tehdit Radarı (🔴)** ve **Klasik Stockfish `eval` Fark Analizi (🟢)**.
+- **📚 3.815 Açılış & 1.312 Gambit Kütüphanesi:** Her gün otomatik yenilenen **🌟 Günün Açılışı** ve **🔥 Günün Gambiti**, `🎲 Rastgele Keşfet`, anlık arama (isim / ECO / hamle), **⭐ Favorilerim (Kişisel Repertuvar)**, canlı önizleme tahtası ve tek tıkla **`🎯 Canlı Koçta Çalış`** aktarımı.
+- **📊 Chess.com Tarzı Hamle Puanlama & Doğruluk Yüzdesi:** Hem `Açılış Okulu` hem `Serbest Oyun` ekranlarında her hamleye anlık kalite rozeti (`📖 Kitap`, `⭐ En İyi`, `✅ İyi`, `?! Orta`, `? Hata`, `?? Büyük Hata`), piyon kaybı, motorun en iyi önerisi ve canlı **`% Doğruluk`** karnesi.
+- **⚔️ Serbest Oyun Arenası:** `800 / 1200 / 1600 / 2200+ ELO` botlar veya `2 Kişilik` yerel mod, satranç saatleri, Eval çubuğu, İpucu, PGN/FEN kopyalama ve **Hata Defterine Kaydet**.
+- **🎓 Akademi & Tuzaklar:** Oyunsonu (Syzygy), Oyun Ortası senaryoları, interaktif Strateji Rehberi ve 12 doğrulanmış açılış tuzağı.
 
-**Motor:** Stockfish WASM, Web Worker içinde — arayüz asla kilitlenmez.
-**Çalıştırma:** `npm install && npm run dev`
+> Ayrıntılı Türkçe rehber için: [README_TR.md](./README_TR.md)
+
+---
+
+## 📄 License
+
+All rights reserved. Personal educational project — see repository settings.

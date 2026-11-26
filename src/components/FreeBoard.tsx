@@ -5,7 +5,12 @@ import { Chessboard } from './Chessboard';
 import { EvaluationBar } from './EvaluationBar';
 import { stockfishService } from '../services/stockfishService';
 import { blunderBookService } from '../services/blunderBookService';
-import { findOpeningByMoves } from '../data/openingsDatabase';
+import { findOpeningByMoves, getBranchDirectory } from '../data/openingsDatabase';
+import {
+  classifyMove,
+  computeAccuracySummary,
+  type MoveClassification,
+} from '../utils/moveClassifier';
 import { soundManager } from '../utils/sound';
 import type { Color, EngineEvaluation } from '../types/chess';
 import {
@@ -28,8 +33,21 @@ import {
 type OpponentMode = '800' | '1200' | '1600' | '2200' | 'local';
 type TimeControl = 'unlimited' | '180' | '300' | '600';
 
+interface FreeMoveRecord {
+  san: string;
+  beforeFen: string;
+  afterFen: string;
+  from: Key;
+  to: Key;
+  mover: Color;
+  wasBook: boolean;
+  preBestSan?: string;
+  preScoreWhiteCp?: number;
+  classification?: MoveClassification;
+}
+
 const OPPONENT_LABELS: Record<OpponentMode, { label: string; desc: string; depth: number }> = {
-  '800': { label: '800 ELO', desc: 'Başlangıç Bot', depth: 2 },
+  '800': { label: '800 ELO', desc: 'Başlangıç Bot', depth: 3 },
   '1200': { label: '1200 ELO', desc: 'Kulüp Botu', depth: 5 },
   '1600': { label: '1600 ELO', desc: 'Turnuva Botu', depth: 8 },
   '2200': { label: '2200+ ELO', desc: 'Tam Güç Stockfish', depth: 12 },
@@ -52,9 +70,7 @@ function formatClock(seconds: number): string {
 
 export const FreeBoard: React.FC = () => {
   const [game, setGame] = useState<Chess>(() => new Chess());
-  const [historyMoves, setHistoryMoves] = useState<string[]>([]);
-  const [historyFens, setHistoryFens] = useState<string[]>([]);
-  const [lastMoveSquares, setLastMoveSquares] = useState<[Key, Key] | undefined>();
+  const [records, setRecords] = useState<FreeMoveRecord[]>([]);
 
   const [playerColor, setPlayerColor] = useState<Color>('white');
   const [opponentMode, setOpponentMode] = useState<OpponentMode>('1200');
@@ -75,7 +91,19 @@ export const FreeBoard: React.FC = () => {
 
   const gameRef = useRef(game);
   gameRef.current = game;
+  const recordsRef = useRef(records);
+  recordsRef.current = records;
+  const engineEvalRef = useRef(engineEval);
+  engineEvalRef.current = engineEval;
+  const preEvalMapRef = useRef<Map<string, { score: number; bestMoveSan?: string }>>(new Map());
   const botTurnHandledRef = useRef<string>('');
+
+  const historyMoves = useMemo(() => records.map((r) => r.san), [records]);
+  const lastRecord = records.length > 0 ? records[records.length - 1] : null;
+  const lastMoveSquares = useMemo<[Key, Key] | undefined>(() => {
+    if (!lastRecord) return undefined;
+    return [lastRecord.from, lastRecord.to];
+  }, [lastRecord]);
 
   const turnColor: Color = game.turn() === 'w' ? 'white' : 'black';
   const isGameEnded = game.isGameOver() || timeoutWinner !== null;
@@ -99,7 +127,12 @@ export const FreeBoard: React.FC = () => {
 
   const executeMove = useCallback((from: string, to: string, promotion: string = 'q'): boolean => {
     const current = gameRef.current;
-    const next = new Chess(current.fen());
+    const beforeFen = current.fen();
+    const mover: Color = current.turn() === 'w' ? 'white' : 'black';
+    const currentMoves = recordsRef.current.map((r) => r.san);
+    const allBookHere = getBranchDirectory(currentMoves, current, 'all', 50, false).branches;
+
+    const next = new Chess(beforeFen);
     let moveObj;
     try {
       moveObj = next.move({ from, to, promotion });
@@ -113,9 +146,43 @@ export const FreeBoard: React.FC = () => {
     if (next.inCheck()) soundManager.playCheck();
     if (next.isCheckmate()) soundManager.playSuccess();
 
-    setHistoryFens((prev) => [...prev, current.fen()]);
-    setHistoryMoves((prev) => [...prev, moveObj.san]);
-    setLastMoveSquares([from as Key, to as Key]);
+    const wasBook = allBookHere.some((b) => b.san === moveObj.san);
+    const cachedPre = preEvalMapRef.current.get(beforeFen);
+    const prevEval =
+      engineEvalRef.current?.fen === beforeFen ? engineEvalRef.current : null;
+    const preBestSan = prevEval?.bestMoveSan || cachedPre?.bestMoveSan;
+    const preScoreWhiteCp = prevEval?.score ?? cachedPre?.score;
+
+    let initialClassification: MoveClassification | undefined;
+    if (wasBook) {
+      initialClassification = classifyMove({
+        san: moveObj.san,
+        mover,
+        wasBook: true,
+      });
+    } else if (preBestSan && moveObj.san === preBestSan) {
+      initialClassification = classifyMove({
+        san: moveObj.san,
+        mover,
+        wasBook: false,
+        preBestSan,
+      });
+    }
+
+    const rec: FreeMoveRecord = {
+      san: moveObj.san,
+      beforeFen,
+      afterFen: next.fen(),
+      from: from as Key,
+      to: to as Key,
+      mover,
+      wasBook,
+      preBestSan,
+      preScoreWhiteCp,
+      classification: initialClassification,
+    };
+
+    setRecords((prev) => [...prev, rec]);
     setHintMove(null);
     setBlunderSaved(false);
     setClockStarted(true);
@@ -150,7 +217,7 @@ export const FreeBoard: React.FC = () => {
     return () => window.clearInterval(interval);
   }, [timeControl, clockStarted, isGameEnded]);
 
-  // Bot & Optional Live Eval Effect
+  // Bot & Background Move-Scoring / Live Eval Effect (Single Conflict-Free Stockfish Pipeline)
   useEffect(() => {
     const fen = game.fen();
     if (isGameEnded) {
@@ -203,18 +270,98 @@ export const FreeBoard: React.FC = () => {
       return () => stockfishService.stop();
     }
 
+    // Human / Local turn: run lightweight background evaluation for Chess.com move classification & Eval bar
     setBotThinking(false);
-    if (showEvalBar) {
-      stockfishService.evaluatePosition(fen, 11, (ev) => setEngineEval(ev));
-      return () => stockfishService.stop();
-    }
+    stockfishService.evaluatePosition(fen, showEvalBar ? 11 : 9, (ev) => setEngineEval(ev));
+    return () => stockfishService.stop();
   }, [game, turnColor, playerColor, opponentMode, showEvalBar, isGameEnded, executeMove]);
+
+  // Cache FEN evaluations & rate played non-book moves cleanly
+  useEffect(() => {
+    if (!engineEval?.fen) return;
+    if (engineEval.depth >= 3 || engineEval.isMate) {
+      preEvalMapRef.current.set(engineEval.fen, {
+        score: engineEval.score,
+        bestMoveSan: engineEval.bestMoveSan,
+      });
+    }
+
+    if (engineEval.depth < 3 && !engineEval.isMate) return;
+
+    setRecords((prev) => {
+      let idx = -1;
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].afterFen === engineEval.fen) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx === -1) return prev;
+      const rec = prev[idx];
+      if (rec.wasBook) return prev;
+
+      const updatedCls = classifyMove({
+        san: rec.san,
+        mover: rec.mover,
+        wasBook: false,
+        preBestSan: rec.preBestSan,
+        preScoreWhiteCp: rec.preScoreWhiteCp,
+        postScoreWhiteCp: engineEval.score,
+        postIsMate: engineEval.isMate,
+        postMateIn: engineEval.mateIn,
+      });
+
+      if (
+        rec.classification &&
+        rec.classification.quality === updatedCls.quality &&
+        rec.classification.cpLoss === updatedCls.cpLoss
+      ) {
+        return prev;
+      }
+
+      const next = [...prev];
+      next[idx] = { ...rec, classification: updatedCls };
+      return next;
+    });
+  }, [engineEval]);
+
+  // Live Accuracy Summaries
+  const whiteAccuracy = useMemo(
+    () => computeAccuracySummary(records.filter((r) => r.mover === 'white').map((r) => r.classification)),
+    [records]
+  );
+  const blackAccuracy = useMemo(
+    () => computeAccuracySummary(records.filter((r) => r.mover === 'black').map((r) => r.classification)),
+    [records]
+  );
+  const primaryAccuracy = useMemo(() => {
+    if (opponentMode === 'local') {
+      return computeAccuracySummary(records.map((r) => r.classification));
+    }
+    return playerColor === 'white' ? whiteAccuracy : blackAccuracy;
+  }, [opponentMode, records, playerColor, whiteAccuracy, blackAccuracy]);
+
+  // Last move made by the player (or last move overall in local mode) for the live rating strip
+  const latestRatedRecord = useMemo(() => {
+    if (records.length === 0) return null;
+    if (opponentMode === 'local') return records[records.length - 1];
+    for (let i = records.length - 1; i >= 0; i--) {
+      if (records[i].mover === playerColor) return records[i];
+    }
+    return records[records.length - 1];
+  }, [records, opponentMode, playerColor]);
+
+  const latestRatedIndex = useMemo(() => {
+    if (!latestRatedRecord) return -1;
+    return records.indexOf(latestRatedRecord);
+  }, [records, latestRatedRecord]);
 
   const handleNewGame = (newTime?: TimeControl) => {
     stockfishService.stop();
     const tc = newTime ?? timeControl;
     const initialSec = tc === 'unlimited' ? 0 : parseInt(tc, 10);
     botTurnHandledRef.current = '';
+    preEvalMapRef.current.clear();
     setWhiteTime(initialSec);
     setBlackTime(initialSec);
     setClockStarted(false);
@@ -223,31 +370,36 @@ export const FreeBoard: React.FC = () => {
     setEngineEval(null);
     setHintMove(null);
     setBlunderSaved(false);
-    setLastMoveSquares(undefined);
-    setHistoryFens([]);
-    setHistoryMoves([]);
+    setRecords([]);
     setGame(new Chess());
   };
 
   const handleUndo = () => {
-    if (historyFens.length === 0) return;
+    if (records.length === 0) return;
     stockfishService.stop();
-    const stepsBack = opponentMode !== 'local' && historyFens.length >= 2 && isHumanTurn ? 2 : 1;
-    const targetIdx = Math.max(0, historyFens.length - stepsBack);
-    const targetFen = historyFens[targetIdx];
-    setHistoryFens((prev) => prev.slice(0, targetIdx));
-    setHistoryMoves((prev) => prev.slice(0, targetIdx));
+    const stepsBack = opponentMode !== 'local' && records.length >= 2 && isHumanTurn ? 2 : 1;
+    const targetIdx = Math.max(0, records.length - stepsBack);
+    const targetFen = targetIdx === 0 ? new Chess().fen() : records[targetIdx - 1].afterFen;
+    setRecords((prev) => prev.slice(0, targetIdx));
     setTimeoutWinner(null);
     setHintMove(null);
-    setLastMoveSquares(undefined);
     botTurnHandledRef.current = '';
     setGame(new Chess(targetFen));
   };
 
   const handleRequestHint = () => {
     if (isGameEnded || hintLoading) return;
-    setHintLoading(true);
     const curFen = game.fen();
+    if (engineEval?.fen === curFen && engineEval.bestMove && engineEval.bestMove.length >= 4) {
+      setHintMove({
+        from: engineEval.bestMove.slice(0, 2),
+        to: engineEval.bestMove.slice(2, 4),
+        san: engineEval.bestMoveSan || engineEval.bestMove,
+      });
+      return;
+    }
+
+    setHintLoading(true);
     stockfishService.evaluatePosition(curFen, 11, (ev) => {
       if (ev.fen && ev.fen !== curFen) return;
       if (ev.bestMove && ev.bestMove.length >= 4) {
@@ -260,17 +412,17 @@ export const FreeBoard: React.FC = () => {
   };
 
   const handleSaveBlunder = () => {
-    if (historyMoves.length === 0 || historyFens.length === 0) return;
-    const prevFen = historyFens[historyFens.length - 1];
-    const playedSan = historyMoves[historyMoves.length - 1];
+    if (!lastRecord) return;
     const opening = findOpeningByMoves(historyMoves);
     blunderBookService.save({
-      fen: prevFen,
+      fen: lastRecord.beforeFen,
       historyMoves: historyMoves.slice(0, -1),
-      playedSan,
-      bestMoveSan: hintMove?.san || engineEval?.bestMoveSan || '?',
+      playedSan: lastRecord.san,
+      bestMoveSan: lastRecord.preBestSan || hintMove?.san || engineEval?.bestMoveSan || '?',
       openingName: opening?.name || 'Serbest Oyun',
-      explanation: `${playedSan} hamlesi sonrası konum değerlendirmesi tekrar edilmek üzere kaydedildi.`,
+      explanation:
+        lastRecord.classification?.summary ||
+        `${lastRecord.san} hamlesi sonrası konum değerlendirmesi tekrar edilmek üzere kaydedildi.`,
     });
     setBlunderSaved(true);
     soundManager.playSuccess();
@@ -293,7 +445,7 @@ export const FreeBoard: React.FC = () => {
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col lg:flex-row gap-6 p-4 sm:p-6 text-slate-100">
-      {/* SOL: SAATLER + TAHTA + KONTROLLER */}
+      {/* SOL: SAATLER + TAHTA + CANLI HAMLE PUANI + KONTROLLER */}
       <div className="w-full lg:w-[560px] flex flex-col gap-3 shrink-0">
         {/* Üst Saat & Rakip Barı */}
         <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-2.5">
@@ -348,13 +500,54 @@ export const FreeBoard: React.FC = () => {
           </div>
         </div>
 
+        {/* ⭐ Canlı Hamle Puan Şeridi (Chess.com Tarzı) */}
+        {latestRatedRecord && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/85 px-3.5 py-2.5 shadow-md">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {latestRatedRecord.classification ? (
+                <>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-black shrink-0 ${latestRatedRecord.classification.badgeClass}`}
+                  >
+                    <span>{latestRatedRecord.classification.symbol}</span>
+                    <span>{latestRatedRecord.classification.label}</span>
+                  </span>
+                  <span className="font-mono text-xs font-bold text-white shrink-0">
+                    {Math.floor(Math.max(0, latestRatedIndex) / 2) + 1}.
+                    {latestRatedRecord.mover === 'black' ? '..' : ''} {latestRatedRecord.san}
+                  </span>
+                  <span className="text-[11px] text-slate-300 truncate">
+                    {latestRatedRecord.classification.cpLoss > 0
+                      ? `(-${(latestRatedRecord.classification.cpLoss / 100).toFixed(1)} piyon)`
+                      : ''}
+                    {latestRatedRecord.classification.quality !== 'book' &&
+                    latestRatedRecord.classification.quality !== 'best' &&
+                    latestRatedRecord.preBestSan
+                      ? ` • En iyisi: ${latestRatedRecord.preBestSan}`
+                      : ''}
+                  </span>
+                </>
+              ) : (
+                <span className="text-xs text-slate-400">
+                  <span className="font-mono font-bold text-slate-200">{latestRatedRecord.san}</span> değerlendiriliyor...
+                </span>
+              )}
+            </div>
+
+            {primaryAccuracy.totalRated > 0 && (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300 shrink-0">
+                <span>Doğruluk:</span>
+                <span className="font-mono text-xs font-black">%{primaryAccuracy.accuracyPercent}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Alt Saat & Oyuncu Barı */}
         <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-2.5">
           <div className="flex items-center gap-2 text-xs font-bold">
             <Swords className="h-4 w-4 text-emerald-400" />
-            <span>
-              Sen ({playerColor === 'white' ? 'Beyaz' : 'Siyah'})
-            </span>
+            <span>Sen ({playerColor === 'white' ? 'Beyaz' : 'Siyah'})</span>
           </div>
           {timeControl !== 'unlimited' && (
             <div
@@ -383,7 +576,7 @@ export const FreeBoard: React.FC = () => {
             <button
               type="button"
               onClick={handleUndo}
-              disabled={historyFens.length === 0}
+              disabled={records.length === 0}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-slate-700 transition disabled:opacity-40"
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -422,7 +615,7 @@ export const FreeBoard: React.FC = () => {
         </div>
       </div>
 
-      {/* SAĞ: ARENA AYARLARI + SKOR + HAMLE LİSTESİ + DIŞA AKTAR */}
+      {/* SAĞ: ARENA AYARLARI + DOĞRULUK KARNESİ + HAMLE LİSTESİ + DIŞA AKTAR */}
       <div className="flex-1 flex flex-col gap-4">
         {/* Maç Sonucu Banner */}
         {gameResultBanner && (
@@ -443,7 +636,7 @@ export const FreeBoard: React.FC = () => {
 
         {/* Rakip / ELO & Süre Seçici */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-black text-white flex items-center gap-2">
               <Swords className="h-4 w-4 text-cyan-400" />
               <span>Serbest Oyun & Maç Arenası</span>
@@ -510,15 +703,15 @@ export const FreeBoard: React.FC = () => {
           </div>
         </div>
 
-        {/* Hamle Listesi */}
+        {/* Hamle Listesi + Maç Doğruluk Karnesi */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl flex-1 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-300">Notasyon (PGN)</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-300">Notasyon (PGN) & Hamle Karnesi</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={handleSaveBlunder}
-                disabled={historyMoves.length === 0 || blunderSaved}
+                disabled={records.length === 0 || blunderSaved}
                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
                   blunderSaved
                     ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
@@ -547,19 +740,82 @@ export const FreeBoard: React.FC = () => {
             </div>
           </div>
 
+          {/* Doğruluk & Kalite Dağılım Şeridi */}
+          {primaryAccuracy.totalRated > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-[11px]">
+              <div className="flex items-center gap-2 font-bold">
+                {opponentMode === 'local' ? (
+                  <>
+                    <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-100">
+                      Beyaz %{whiteAccuracy.accuracyPercent}
+                    </span>
+                    <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
+                      Siyah %{blackAccuracy.accuracyPercent}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-emerald-300">
+                    Maç Doğruluğun: <span className="font-mono text-xs font-black">%{primaryAccuracy.accuracyPercent}</span>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                <span className="text-cyan-300" title="Kitap Hamlesi">
+                  📖 {primaryAccuracy.counts.book}
+                </span>
+                <span className="text-emerald-300" title="En İyi Hamle">
+                  ⭐ {primaryAccuracy.counts.best}
+                </span>
+                <span className="text-teal-300" title="İyi Hamle">
+                  ✅ {primaryAccuracy.counts.good}
+                </span>
+                <span className="text-amber-300" title="Orta / Şüpheli">
+                  ?! {primaryAccuracy.counts.inaccuracy}
+                </span>
+                <span className="text-orange-400" title="Hata">
+                  ? {primaryAccuracy.counts.mistake}
+                </span>
+                <span className="text-rose-400" title="Büyük Hata">
+                  ?? {primaryAccuracy.counts.blunder}
+                </span>
+              </div>
+            </div>
+          )}
+
           <div className="flex-1 min-h-[160px] max-h-[320px] overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/70 p-3 font-mono text-xs text-slate-300">
-            {historyMoves.length === 0 ? (
-              <p className="text-slate-500 text-xs">İlk hamleyi oynayarak maçı başlatın.</p>
+            {records.length === 0 ? (
+              <p className="text-slate-500 text-xs">İlk hamleyi oynayarak maçı başlatın. Her hamleniz anlık puanlanacaktır.</p>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5">
-                {Array.from({ length: Math.ceil(historyMoves.length / 2) }).map((_, pairIdx) => {
-                  const wSan = historyMoves[pairIdx * 2];
-                  const bSan = historyMoves[pairIdx * 2 + 1];
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                {Array.from({ length: Math.ceil(records.length / 2) }).map((_, pairIdx) => {
+                  const wRec = records[pairIdx * 2];
+                  const bRec = records[pairIdx * 2 + 1];
                   return (
                     <div key={pairIdx} className="flex items-center gap-2 border-b border-slate-800/50 pb-1">
-                      <span className="text-slate-500 w-5">{pairIdx + 1}.</span>
-                      <span className="text-slate-100 font-semibold w-14">{wSan}</span>
-                      <span className="text-slate-300 w-14">{bSan || ''}</span>
+                      <span className="text-slate-500 w-6 shrink-0">{pairIdx + 1}.</span>
+                      <span
+                        title={wRec?.classification?.summary || wRec?.san}
+                        className="inline-flex items-center gap-1 text-slate-100 font-semibold w-24 shrink-0"
+                      >
+                        <span>{wRec?.san}</span>
+                        {wRec?.classification && (
+                          <span className={`text-[10px] font-bold ${wRec.classification.textClass}`}>
+                            {wRec.classification.symbol}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        title={bRec?.classification?.summary || bRec?.san || ''}
+                        className="inline-flex items-center gap-1 text-slate-300 w-24 shrink-0"
+                      >
+                        <span>{bRec?.san || ''}</span>
+                        {bRec?.classification && (
+                          <span className={`text-[10px] font-bold ${bRec.classification.textClass}`}>
+                            {bRec.classification.symbol}
+                          </span>
+                        )}
+                      </span>
                     </div>
                   );
                 })}

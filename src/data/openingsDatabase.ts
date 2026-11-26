@@ -15,9 +15,54 @@ export interface ContinuationStat {
   op: EcoOpening;
   count: number; // Number of GM master variations using this move
   nameTr: string;
+  gambitCount: number;
+  gambitOp?: EcoOpening;
+  gambitOpPly?: number;
 }
 
+export interface OpeningCatalogEntry {
+  id: string;
+  eco: string;
+  name: string;
+  nameTr: string;
+  pgn: string;
+  moves: string[];
+  plyCount: number;
+  firstMove: string;
+  isGambit: boolean;
+  isSharpAttack: boolean;
+  isBanned: boolean;
+  popularity: number;
+}
+
+export interface DailyOpeningsResult {
+  dateKey: string;
+  dailyOpening: OpeningCatalogEntry;
+  dailyGambit: OpeningCatalogEntry;
+}
+
+export interface PreviewMoveStep {
+  san: string;
+  from: string;
+  to: string;
+  promotion?: string;
+}
+
+export interface PreviewLineResult {
+  movesToPlay: PreviewMoveStep[];
+  finalOpening: { eco: string; name: string } | null;
+  isGambit: boolean;
+}
+
+export type BranchFilterMode = 'main' | 'gambit' | 'all';
+
 const allOpenings: EcoOpening[] = allOpeningsRaw as EcoOpening[];
+
+const GAMBIT_REGEX =
+  /\b(gambit|countergambit|counter-gambit|fried liver|traxler|evans|halloween|stafford|englund|danish|smith-morra|muzio|benko|albin|jerome|rousseau|blackmar|nakhmanson|lolli|max lange|cochrane|urusov|budapest|latvian|elephant)\b/i;
+
+const SHARP_ATTACK_REGEX =
+  /\b(gambit|countergambit|counter-gambit|attack|counterattack|fried liver|traxler|lolli|max lange|muzio|dragon|yugoslav|kieseritzky|allgaier|fegatello|jerome|halloween|stafford|englund|danish|smith-morra|evans|benko|albin)\b/i;
 
 function parsePgnMoves(pgn: string): string[] {
   return pgn.replace(/\d+\.\s*/g, '').trim().split(/\s+/).filter(Boolean);
@@ -32,6 +77,21 @@ export function translateOpeningName(name: string): string {
     .replace(/\bQueen's Gambit Declined\b/gi, 'Reddedilen Vezir Gambiti')
     .replace(/\bQueen's Gambit Accepted\b/gi, 'Kabul Edilen Vezir Gambiti')
     .replace(/\bQueen's Gambit\b/gi, 'Vezir Gambiti')
+    .replace(/\bDanish Gambit\b/gi, 'Danimarka Gambiti')
+    .replace(/\bEvans Gambit\b/gi, 'Evans Gambiti')
+    .replace(/\bScotch Gambit\b/gi, 'İskoç Gambiti')
+    .replace(/\bStafford Gambit\b/gi, 'Stafford Gambiti')
+    .replace(/\bEnglund Gambit\b/gi, 'Englund Gambiti')
+    .replace(/\bSmith-Morra Gambit\b/gi, 'Smith-Morra Gambiti')
+    .replace(/\bMuzio Gambit\b/gi, 'Muzio Gambiti')
+    .replace(/\bBenko Gambit\b/gi, 'Benko Gambiti')
+    .replace(/\bLatvian Gambit\b/gi, 'Letonya Gambiti')
+    .replace(/\bElephant Gambit\b/gi, 'Fil Gambiti')
+    .replace(/\bHalloween Gambit\b/gi, 'Cadılar Bayramı Gambiti')
+    .replace(/\bAlbin Countergambit\b/gi, 'Albin Karşı Gambiti')
+    .replace(/\bFried Liver Attack\b/gi, 'Kızarmış Ciğer Saldırısı')
+    .replace(/\bTraxler Counterattack\b/gi, 'Traxler Karşı Saldırısı')
+    .replace(/\bBudapest Defense\b/gi, 'Budapeşte Savunması')
     .replace(/\bKing's Pawn Game\b/gi, 'Şah Piyonu Oyunu')
     .replace(/\bQueen's Pawn Game\b/gi, 'Vezir Piyonu Oyunu')
     .replace(/\bKing's Knight Opening\b/gi, 'Şah Atı Açılışı')
@@ -51,7 +111,8 @@ export function translateOpeningName(name: string): string {
     .replace(/\bEnglish Opening\b/gi, 'İngiliz Açılışı')
     .replace(/\bSlav Defense\b/gi, 'Slav Savunması')
     .replace(/\bScandinavian Defense\b/gi, 'İskandinav Savunması')
-    .replace(/\bVienna Game\b|\bVienna Gambit\b/gi, 'Viyana Oyunu')
+    .replace(/\bVienna Gambit\b/gi, 'Viyana Gambiti')
+    .replace(/\bVienna Game\b/gi, 'Viyana Oyunu')
     .replace(/\bFour Knights Game\b/gi, 'Dört At Oyunu')
     .replace(/\bPetrov's Defense\b|\bPetrov Defense\b/gi, 'Petrov Savunması (Rus Oyunu)')
     .replace(/\bPhilidor Defense\b/gi, 'Philidor Savunması')
@@ -65,6 +126,7 @@ export function translateOpeningName(name: string): string {
     .replace(/\bAccepted\b/gi, 'Kabul Edildi')
     .replace(/\bVariation\b/gi, 'Varyantı')
     .replace(/\bDefense\b/gi, 'Savunması')
+    .replace(/\bCounterattack\b/gi, 'Karşı Saldırısı')
     .replace(/\bAttack\b/gi, 'Saldırısı')
     .replace(/\bCountergambit\b|\bCounter-Gambit\b/gi, 'Karşı Gambiti')
     .replace(/\bGambit\b/gi, 'Gambiti')
@@ -98,6 +160,10 @@ const BANNED_OPENING_KEYWORDS = [
 // Pre-indexed lookup maps with master frequency counts
 const exactMoveMap = new Map<string, EcoOpening>();
 const prefixContinuationMap = new Map<string, Map<string, ContinuationStat>>();
+const subtreeCountMap = new Map<string, number>();
+
+const rawCatalogDraft: Omit<OpeningCatalogEntry, 'popularity'>[] = [];
+const seenCatalogKeys = new Set<string>();
 
 // Initialize once
 for (const op of allOpenings) {
@@ -110,10 +176,33 @@ for (const op of allOpenings) {
 
   const lowerName = op.name.toLowerCase();
   const isBanned = BANNED_OPENING_KEYWORDS.some((kw) => lowerName.includes(kw));
+  const isGambit = GAMBIT_REGEX.test(op.name);
+  const isSharpAttack = SHARP_ATTACK_REGEX.test(op.name);
+  const nameTr = translateOpeningName(op.name);
+
+  if (!seenCatalogKeys.has(key)) {
+    seenCatalogKeys.add(key);
+    rawCatalogDraft.push({
+      id: `${op.eco}::${key}`,
+      eco: op.eco,
+      name: op.name,
+      nameTr,
+      pgn: op.pgn,
+      moves,
+      plyCount: moves.length,
+      firstMove: moves[0],
+      isGambit,
+      isSharpAttack,
+      isBanned,
+    });
+  }
 
   for (let i = 0; i < moves.length; i++) {
     const pfx = moves.slice(0, i).join(' ');
     const nextMove = moves[i];
+    const nextKey = moves.slice(0, i + 1).join(' ');
+
+    subtreeCountMap.set(nextKey, (subtreeCountMap.get(nextKey) || 0) + 1);
 
     if (!prefixContinuationMap.has(pfx)) {
       prefixContinuationMap.set(pfx, new Map());
@@ -123,19 +212,225 @@ for (const op of allOpenings) {
     if (branchMap.has(nextMove)) {
       const existing = branchMap.get(nextMove)!;
       existing.count += 1;
+      if (isGambit && !isBanned) {
+        existing.gambitCount += 1;
+        if (!existing.gambitOp || moves.length < (existing.gambitOpPly ?? 999)) {
+          existing.gambitOp = op;
+          existing.gambitOpPly = moves.length;
+        }
+      }
       // If current opening has a cleaner/mainline name, use it
       if (!isBanned && (existing.nameTr.includes('Gambiti') || !existing.nameTr.includes('Açılışı'))) {
         existing.op = op;
-        existing.nameTr = translateOpeningName(op.name);
+        existing.nameTr = nameTr;
       }
     } else {
       branchMap.set(nextMove, {
         op,
         count: isBanned ? 0 : 1,
-        nameTr: translateOpeningName(op.name),
+        nameTr,
+        gambitCount: isGambit && !isBanned ? 1 : 0,
+        gambitOp: isGambit && !isBanned ? op : undefined,
+        gambitOpPly: isGambit && !isBanned ? moves.length : undefined,
       });
     }
   }
+}
+
+export const OPENING_CATALOG: OpeningCatalogEntry[] = rawCatalogDraft.map((item) => ({
+  ...item,
+  popularity: subtreeCountMap.get(item.moves.join(' ')) || 1,
+}));
+
+export const GAMBIT_CATALOG_COUNT = OPENING_CATALOG.filter((o) => o.isSharpAttack).length;
+
+function hashDateString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministic daily featured classic opening + sharp gambit based on calendar date.
+ */
+export function getDailyOpenings(date: Date = new Date()): DailyOpeningsResult {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const dateKey = `${yyyy}-${mm}-${dd}`;
+
+  const classicPool = OPENING_CATALOG.filter(
+    (o) => !o.isBanned && !o.isGambit && o.plyCount >= 8 && o.plyCount <= 18
+  );
+  const gambitPool = OPENING_CATALOG.filter(
+    (o) => !o.isBanned && o.isGambit && o.plyCount >= 6 && o.plyCount <= 20
+  );
+
+  const classicHash = hashDateString(`opening::${dateKey}`);
+  const gambitHash = hashDateString(`gambit::${dateKey}`);
+
+  const dailyOpening =
+    classicPool[classicHash % Math.max(1, classicPool.length)] || OPENING_CATALOG[0];
+  const dailyGambit =
+    gambitPool[gambitHash % Math.max(1, gambitPool.length)] || OPENING_CATALOG[0];
+
+  return {
+    dateKey,
+    dailyOpening,
+    dailyGambit,
+  };
+}
+
+/**
+ * Returns a random opening or gambit from the 3,820-entry catalog for serendipitous discovery.
+ */
+export function getRandomOpening(
+  filter: 'all' | 'gambit' | 'classic' = 'all',
+  excludeId?: string
+): OpeningCatalogEntry {
+  const pool = OPENING_CATALOG.filter((o) => {
+    if (o.isBanned || o.id === excludeId) return false;
+    if (filter === 'gambit') return o.isGambit && o.plyCount >= 6;
+    if (filter === 'classic') return !o.isGambit && o.plyCount >= 6;
+    return o.plyCount >= 6;
+  });
+  const source = pool.length > 0 ? pool : OPENING_CATALOG;
+  return source[Math.floor(Math.random() * source.length)];
+}
+
+/**
+ * Builds a verified continuation line (up to maxExtraPlies moves) starting after `prefixMoves`,
+ * optionally forcing `branchSan` as the first move. Used for the "Açılışın Devamını İzle" auto-play mode.
+ */
+export function getPreviewLine(
+  prefixMoves: string[],
+  branchSan?: string,
+  maxExtraPlies: number = 10,
+  preferGambit: boolean = false
+): PreviewLineResult {
+  const baseMoves = branchSan ? [...prefixMoves, branchSan] : [...prefixMoves];
+  const baseLen = baseMoves.length;
+
+  // Replay prefixMoves first to get starting board state
+  const sim = new Chess();
+  for (const san of prefixMoves) {
+    try {
+      if (!sim.move(san)) return { movesToPlay: [], finalOpening: null, isGambit: false };
+    } catch {
+      return { movesToPlay: [], finalOpening: null, isGambit: false };
+    }
+  }
+
+  // Candidate matching openings from catalog extending baseMoves
+  const matching = OPENING_CATALOG.filter((o) => {
+    if (o.isBanned || o.moves.length <= baseLen) return false;
+    for (let i = 0; i < baseLen; i++) {
+      if (o.moves[i] !== baseMoves[i]) return false;
+    }
+    return true;
+  });
+
+  // Choose best representative line to showcase
+  let targetLine: string[] | null = null;
+  let chosenEntry: OpeningCatalogEntry | null = null;
+
+  if (matching.length > 0) {
+    const preferredPool = preferGambit ? matching.filter((o) => o.isGambit) : [];
+    const pool = preferredPool.length > 0 ? preferredPool : matching;
+
+    // Score lines: prefer rich lines around 6..maxExtraPlies extra moves & higher popularity
+    const scored = pool.map((o) => {
+      const extra = o.moves.length - baseLen;
+      const depthScore = extra >= 5 && extra <= maxExtraPlies + 4 ? 200 : Math.min(extra, 12) * 15;
+      const gambitBonus = preferGambit && o.isGambit ? 150 : 0;
+      const popScore = Math.min(o.popularity, 100) * 2;
+      return { entry: o, score: depthScore + gambitBonus + popScore };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    chosenEntry = scored[0].entry;
+    targetLine = chosenEntry.moves.slice(prefixMoves.length, baseLen + maxExtraPlies);
+  } else if (branchSan) {
+    targetLine = [branchSan];
+  } else {
+    targetLine = [];
+  }
+
+  // Validate & build executable steps
+  const movesToPlay: PreviewMoveStep[] = [];
+  const playedSans = [...prefixMoves];
+
+  for (const san of targetLine) {
+    try {
+      const mv = sim.move(san);
+      if (!mv) break;
+      movesToPlay.push({
+        san: mv.san,
+        from: mv.from,
+        to: mv.to,
+        promotion: mv.promotion,
+      });
+      playedSans.push(mv.san);
+    } catch {
+      break;
+    }
+  }
+
+  // If the catalog entry ended early, greedily extend along the book tree up to maxExtraPlies
+  const totalWanted = (branchSan ? 1 : 0) + maxExtraPlies;
+  while (movesToPlay.length < totalWanted && !sim.isGameOver()) {
+    const key = playedSans.join(' ');
+    const cont = prefixContinuationMap.get(key);
+    if (!cont || cont.size === 0) break;
+
+    const legal = sim.moves({ verbose: true });
+    let bestNext: { san: string; score: number } | null = null;
+
+    for (const [nextSan, stat] of cont.entries()) {
+      const leg = legal.find((m) => m.san === nextSan);
+      if (!leg) continue;
+      if (BANNED_OPENING_KEYWORDS.some((kw) => stat.op.name.toLowerCase().includes(kw))) continue;
+      if (leg.piece === 'k' && leg.san !== 'O-O' && leg.san !== 'O-O-O') continue;
+
+      const score = preferGambit && stat.gambitCount > 0 ? stat.gambitCount * 100 + stat.count : stat.count;
+      if (!bestNext || score > bestNext.score) {
+        bestNext = { san: nextSan, score };
+      }
+    }
+
+    if (!bestNext) break;
+    try {
+      const mv = sim.move(bestNext.san);
+      if (!mv) break;
+      movesToPlay.push({
+        san: mv.san,
+        from: mv.from,
+        to: mv.to,
+        promotion: mv.promotion,
+      });
+      playedSans.push(mv.san);
+    } catch {
+      break;
+    }
+  }
+
+  const finalOpening =
+    findOpeningByMoves(playedSans) ||
+    (chosenEntry ? { eco: chosenEntry.eco, name: chosenEntry.nameTr } : null);
+
+  const isGambit = Boolean(
+    chosenEntry?.isGambit ||
+      (finalOpening && GAMBIT_REGEX.test(finalOpening.name)) ||
+      (finalOpening && finalOpening.name.includes('Gambit'))
+  );
+
+  return {
+    movesToPlay,
+    finalOpening,
+    isGambit,
+  };
 }
 
 /**
@@ -167,6 +462,8 @@ export interface BookSubBranch {
   eco: string;
   leadsTo: string;
   weight: number;
+  isGambit?: boolean;
+  gambitCount?: number;
 }
 
 export interface BookBranch {
@@ -176,7 +473,135 @@ export interface BookBranch {
   eco: string;
   leadsTo: string;
   weight: number;
+  isGambit?: boolean;
+  gambitCount?: number;
   subBranches?: BookSubBranch[];
+}
+
+export interface BranchDirectoryResult {
+  branches: BookBranch[];
+  totalCount: number;
+  gambitCount: number;
+  hasMore: boolean;
+}
+
+/**
+ * Returns unlimited, filterable opening book branches ('main' | 'gambit' | 'all') with 2nd-level
+ * opponent responses and total branch counts so users can explore the entire ECO tree without caps.
+ */
+export function getBranchDirectory(
+  moves: string[],
+  chess: Chess,
+  mode: BranchFilterMode = 'main',
+  limit: number = 4,
+  includeSubBranches: boolean = true
+): BranchDirectoryResult {
+  const key = moves.join(' ');
+  const continuations = prefixContinuationMap.get(key);
+  if (!continuations || continuations.size === 0) {
+    return { branches: [], totalCount: 0, gambitCount: 0, hasMore: false };
+  }
+
+  const legalMoves = chess.moves({ verbose: true });
+  if (legalMoves.length === 0) {
+    return { branches: [], totalCount: 0, gambitCount: 0, hasMore: false };
+  }
+
+  const allValid: Array<BookBranch & { directGambit: boolean }> = [];
+  let gambitBranchCount = 0;
+
+  for (const [nextSan, stat] of continuations.entries()) {
+    const leg = legalMoves.find((m) => m.san === nextSan);
+    if (!leg) continue;
+
+    const opLower = stat.op.name.toLowerCase();
+    if (BANNED_OPENING_KEYWORDS.some((kw) => opLower.includes(kw))) continue;
+    if (leg.piece === 'k' && leg.san !== 'O-O' && leg.san !== 'O-O-O') continue;
+
+    const nextKey = [...moves, nextSan].join(' ');
+    const exactAfter = exactMoveMap.get(nextKey);
+    const exactIsGambit = Boolean(exactAfter && GAMBIT_REGEX.test(exactAfter.name));
+    const hasGambits = stat.gambitCount > 0;
+    if (hasGambits) gambitBranchCount += 1;
+
+    // In 'gambit' mode, prefer displaying the gambit line this move opens into
+    let displayOp = exactAfter || stat.op;
+    if (mode === 'gambit' && !exactIsGambit && stat.gambitOp) {
+      displayOp = stat.gambitOp;
+    }
+
+    const directGambit =
+      exactIsGambit ||
+      GAMBIT_REGEX.test(displayOp.name) ||
+      Boolean(stat.gambitOpPly !== undefined && stat.gambitOpPly <= moves.length + 2);
+
+    allValid.push({
+      san: leg.san,
+      from: leg.from,
+      to: leg.to,
+      eco: displayOp.eco,
+      leadsTo: translateOpeningName(displayOp.name),
+      weight: stat.count,
+      isGambit: mode === 'gambit' ? hasGambits : directGambit,
+      gambitCount: stat.gambitCount,
+      directGambit,
+    });
+  }
+
+  const totalCount = allValid.length;
+
+  let filtered = allValid;
+  if (mode === 'gambit') {
+    filtered = allValid.filter((b) => (b.gambitCount ?? 0) > 0);
+    filtered.sort((a, b) => {
+      if (a.directGambit !== b.directGambit) return a.directGambit ? -1 : 1;
+      return (b.gambitCount ?? 0) - (a.gambitCount ?? 0) || b.weight - a.weight;
+    });
+  } else {
+    filtered.sort((a, b) => b.weight - a.weight);
+  }
+
+  const effectiveLimit = mode === 'all' ? Math.max(limit, filtered.length) : limit;
+  const sliced: BookBranch[] = filtered
+    .slice(0, effectiveLimit)
+    .map(({ directGambit: _omit, ...branch }) => branch);
+
+  if (includeSubBranches) {
+    for (const branch of sliced) {
+      try {
+        const sim = new Chess(chess.fen());
+        if (sim.move({ from: branch.from, to: branch.to, promotion: 'q' })) {
+          const subDir = getBranchDirectory(
+            [...moves, branch.san],
+            sim,
+            mode === 'gambit' ? 'gambit' : 'main',
+            3,
+            false
+          );
+          if (subDir.branches.length > 0) {
+            branch.subBranches = subDir.branches;
+          } else if (mode === 'gambit') {
+            branch.subBranches = getBranchDirectory(
+              [...moves, branch.san],
+              sim,
+              'main',
+              2,
+              false
+            ).branches;
+          }
+        }
+      } catch {
+        // Ignore invalid simulation safely
+      }
+    }
+  }
+
+  return {
+    branches: sliced,
+    totalCount,
+    gambitCount: gambitBranchCount,
+    hasMore: filtered.length > sliced.length,
+  };
 }
 
 /**
@@ -189,55 +614,7 @@ export function getBookBranches(
   limit: number = 4,
   includeSubBranches: boolean = true
 ): BookBranch[] {
-  const key = moves.join(' ');
-  const continuations = prefixContinuationMap.get(key);
-  if (!continuations || continuations.size === 0) return [];
-
-  const legalMoves = chess.moves({ verbose: true });
-  if (legalMoves.length === 0) return [];
-
-  const items: BookBranch[] = [];
-
-  for (const [nextSan, stat] of continuations.entries()) {
-    const leg = legalMoves.find((m) => m.san === nextSan);
-    if (!leg) continue;
-
-    const opLower = stat.op.name.toLowerCase();
-    if (BANNED_OPENING_KEYWORDS.some((kw) => opLower.includes(kw))) continue;
-    if (leg.piece === 'k' && leg.san !== 'O-O' && leg.san !== 'O-O-O') continue;
-
-    // Prefer exact ECO match right after playing nextSan, else fallback to the branch's representative opening
-    const nextKey = [...moves, nextSan].join(' ');
-    const exactAfter = exactMoveMap.get(nextKey);
-    const displayOp = exactAfter || stat.op;
-
-    items.push({
-      san: leg.san,
-      from: leg.from,
-      to: leg.to,
-      eco: displayOp.eco,
-      leadsTo: translateOpeningName(displayOp.name),
-      weight: stat.count,
-    });
-  }
-
-  items.sort((a, b) => b.weight - a.weight);
-  const top = items.slice(0, limit);
-
-  if (includeSubBranches) {
-    for (const branch of top) {
-      try {
-        const sim = new Chess(chess.fen());
-        if (sim.move({ from: branch.from, to: branch.to, promotion: 'q' })) {
-          branch.subBranches = getBookBranches([...moves, branch.san], sim, 2, false);
-        }
-      } catch {
-        // Ignore invalid simulation safely
-      }
-    }
-  }
-
-  return top;
+  return getBranchDirectory(moves, chess, 'main', limit, includeSubBranches).branches;
 }
 
 export function getOpeningContext(moves: string[]): OpeningContext {
