@@ -81,11 +81,10 @@ export const geminiCoachService = {
     const candidateModels = [
       preferred,
       'gemini-3.7-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-3.8-flash',
-      'gemini-flash-latest',
       'gemini-3.5-flash',
+      'gemini-2.5-flash',
       'gemini-2.5-flash-lite',
+      'gemini-flash-latest',
     ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     for (const model of candidateModels) {
@@ -235,6 +234,9 @@ Lütfen yukarıdaki matematiksel verilere kesinlikle sadık kalarak JSON format�
     playerColor: 'white' | 'black';
     level: 'beginner' | 'intermediate' | 'advanced';
     openingName?: string;
+    stockfishEval?: { score: number; bestMoveSan?: string; pvSans?: string[] };
+    immediateThreat?: string;
+    tacticalFeatures?: string[];
   }): Promise<string | null> {
     const apiKey = this.getApiKey();
     if (!apiKey) return null;
@@ -242,19 +244,23 @@ Lütfen yukarıdaki matematiksel verilere kesinlikle sadık kalarak JSON format�
     const systemPrompt = `Sen bir Satranç Başantrenörüsün. Öğrencin tahtadaki konumla ilgili bir soru soruyor.
 Konum FEN: ${params.fen}
 Açılış: ${params.openingName || 'Konum'}
-Hamleler: ${params.moveHistory.join(' ')}
+Hamleler: ${params.moveHistory.length > 0 ? params.moveHistory.join(' ') : 'Başlangıç'}
 Öğrencinin rengi: ${params.playerColor === 'white' ? 'Beyaz' : 'Siyah'}
 Öğrencinin seviyesi: ${params.level}
+Stockfish Skoru: ${params.stockfishEval ? `${(params.stockfishEval.score / 100).toFixed(2)}` : 'Eşit'}
+Stockfish En İyi Hamle: ${params.stockfishEval?.bestMoveSan || 'Bilinmiyor'}
+Stockfish Rota: ${params.stockfishEval?.pvSans?.slice(0, 5).join(' -> ') || 'Bilinmiyor'}
+Rakip Tehdidi: ${params.immediateThreat || 'Doğrudan tek hamlelik tehdit yok'}
+Tahta Taktik Durumu: ${params.tacticalFeatures?.length ? params.tacticalFeatures.join(' | ') : 'Dengeli'}
 
-Öğrencinin sorusuna doğrudan, eğitici, tahtadaki somut kareler ve taşlar üzerinden yanıt ver.`;
+Öğrencinin sorusuna yukarıdaki motor verilerine sadık kalarak doğrudan, somut kareler ve taşlar üzerinden, kısa ve anlaşılır Türkçe yanıt ver (en fazla 4-5 cümle).`;
 
     try {
       const res = await this.generateContentWithFallback({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ parts: [{ text: params.question }] }],
         generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 500,
+          maxOutputTokens: 600,
         },
       });
 

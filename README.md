@@ -28,6 +28,7 @@ A clean, real-time coaching cockpit powered by algorithmic chess intelligence ra
 - **🎬 Auto-Play Preview Mode (`Açılışın Devamını İzle` ↔ `İlk Haline Dön`)**
   - Click **`▶ İzle`** on any branch or the root position to snapshot your current game, pause engine/bot noise, and watch 6–10 plies of that opening or gambit animate smoothly on the board with sound.
   - One click on **`↩ İlk Haline Dön`** restores your exact pre-preview board and move history; or click **`🎯 Buradan Devam Et`** to take over right from the previewed position.
+- **🧭 Focused 3-Tab Coach Cockpit:** Always-visible At-a-Glance strip (`🟢 En İyi Plan` + `🔴 Rakip Tehdidi`) above three clean tabs — **🌳 Opening Tree (`Açılış Ağacı`)**, **🧠 Deep Analysis (`Detaylı Analiz`)**, and **💬 Ask Coach (`Koça Sor`)** with 1-click tactical prompts that work both offline (local Stockfish/bitboard coach) and live with Google Gemini.
 - **🧠 DecodeChess-Style Explainable AI (XAI)**
   - **Null-Move Threat Radar (`Rakip Ne İstiyor?` — 🔴 Red Arrow):** Thresholded null-move search reveals concrete opponent threats (checkmates, captures, tactical strikes) instead of noisy positional moves.
   - **Classical Evaluation Deltas (`En İyi Plan & Nedeni` — 🟢 Green Arrow):** Uses pre-NNUE Stockfish `eval` term deltas (`Mobility`, `King Safety`, `Threats`, `Space`, `Pawns`, `Passed Pawns`) combined with `chessops` bitboard/ray-tracing geometry to explain *why* a move works.
