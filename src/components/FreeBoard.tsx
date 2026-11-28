@@ -433,9 +433,7 @@ export const FreeBoard: React.FC = () => {
       beforeFen: lastRecord.beforeFen,
       ply: records.length,
       cpLoss: lastRecord.classification?.cpLoss,
-      isMateAgainstMover:
-        lastRecord.classification?.quality === 'blunder' &&
-        (lastRecord.classification?.cpLoss ?? 0) >= 800,
+      isMateAgainstMover: Boolean(lastRecord.classification?.isMateBlunder),
       leftPieceHanging: afterFeatures.friendlyHanging.length > 0,
     });
 

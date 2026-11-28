@@ -14,6 +14,7 @@ import {
   formatDueStatusTr,
   sortByReviewPriority,
   classifyMistakeCategory,
+  normalizeSpacedState,
 } from '../src/utils/spacedRepetition.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
@@ -403,12 +404,64 @@ test('spacedRepetition (SM-2): schedules shorter on wrong/slow answers, expands 
   );
 });
 
-test('classifyMistakeCategory: accurately labels king-safety, endgame, hanging-piece, opening, tactic, and positional', () => {
+test('classifyMistakeCategory & moveClassifier: only real forced mate maps to king-safety, never 900 cp non-mate blunders', () => {
   const startFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
   const endgameFen = '4k3/8/8/4P3/8/8/4K3/5R2 w - - 0 40';
 
+  // Forced mate detected by moveClassifier sets isMateBlunder = true
+  const forcedMateMove = classifyMove({
+    san: 'g4',
+    mover: 'white',
+    wasBook: false,
+    preBestSan: 'Nf3',
+    preScoreWhiteCp: 0,
+    postScoreWhiteCp: -10000,
+    postIsMate: true,
+    postMateIn: -1,
+  });
+  assert.equal(forcedMateMove.quality, 'blunder');
+  assert.equal(forcedMateMove.isMateBlunder, true);
+
+  // Huge non-mate Queen blunder (900 cp) does NOT set isMateBlunder and NEVER maps to king-safety
+  const nonMateQueenBlunder = classifyMove({
+    san: 'Qe4',
+    mover: 'white',
+    wasBook: false,
+    preBestSan: 'Qe2',
+    preScoreWhiteCp: 20,
+    postScoreWhiteCp: -880,
+    postIsMate: false,
+  });
+  assert.equal(nonMateQueenBlunder.quality, 'blunder');
+  assert.equal(nonMateQueenBlunder.isMateBlunder, undefined);
+
   assert.equal(
-    classifyMistakeCategory({ beforeFen: startFen, ply: 20, cpLoss: 1000, isMateAgainstMover: true }),
+    classifyMistakeCategory({
+      beforeFen: startFen,
+      ply: 20,
+      cpLoss: 900,
+      isMateAgainstMover: false,
+      leftPieceHanging: true,
+    }),
+    'hanging-piece'
+  );
+  assert.equal(
+    classifyMistakeCategory({
+      beforeFen: startFen,
+      ply: 20,
+      cpLoss: 900,
+      isMateAgainstMover: false,
+      leftPieceHanging: false,
+    }),
+    'missed-tactic'
+  );
+  assert.equal(
+    classifyMistakeCategory({
+      beforeFen: startFen,
+      ply: 20,
+      cpLoss: 1000,
+      isMateAgainstMover: true,
+    }),
     'king-safety'
   );
   assert.equal(
@@ -416,19 +469,49 @@ test('classifyMistakeCategory: accurately labels king-safety, endgame, hanging-p
     'endgame'
   );
   assert.equal(
-    classifyMistakeCategory({ beforeFen: startFen, ply: 10, cpLoss: 320, leftPieceHanging: true }),
-    'hanging-piece'
-  );
-  assert.equal(
     classifyMistakeCategory({ beforeFen: startFen, ply: 8, cpLoss: 160, leftPieceHanging: false }),
     'opening'
-  );
-  assert.equal(
-    classifyMistakeCategory({ beforeFen: startFen, ply: 22, cpLoss: 240, leftPieceHanging: false }),
-    'missed-tactic'
   );
   assert.equal(
     classifyMistakeCategory({ beforeFen: startFen, ply: 22, cpLoss: 90, leftPieceHanging: false }),
     'positional'
   );
+});
+
+test('normalizeSpacedState: resets unproven legacy isMastered records while preserving proven SM-2 mastery', () => {
+  const t0 = 1_700_000_000_000;
+  const DAY = 24 * 60 * 60 * 1000;
+
+  // Legacy pre-SM-2 record: solved twice rapidly in old version, no streak/intervalDays stored
+  const migratedLegacy = normalizeSpacedState(
+    {
+      solveCount: 2,
+      failCount: 0,
+      isMastered: true,
+      lastPracticedAt: t0,
+    },
+    t0
+  );
+  assert.equal(migratedLegacy.isMastered, false);
+  assert.equal(migratedLegacy.streak, 0);
+  assert.equal(migratedLegacy.intervalDays, 0);
+  assert.equal(migratedLegacy.nextReviewAt, t0);
+  assert.equal(migratedLegacy.solveCount, 2);
+
+  // Genuine SM-2 mastered record (streak >= 3 && intervalDays >= 7) stays mastered
+  const provenMastered = normalizeSpacedState(
+    {
+      solveCount: 3,
+      failCount: 0,
+      streak: 3,
+      intervalDays: 10,
+      easeFactor: 2.6,
+      nextReviewAt: t0 + 10 * DAY,
+      isMastered: true,
+    },
+    t0
+  );
+  assert.equal(provenMastered.isMastered, true);
+  assert.equal(provenMastered.streak, 3);
+  assert.equal(provenMastered.intervalDays, 10);
 });

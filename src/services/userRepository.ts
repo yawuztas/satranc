@@ -2,6 +2,7 @@ import {
   createInitialSpacedState,
   scheduleNextReview,
   classifyMistakeCategory,
+  normalizeSpacedState,
   sortByReviewPriority,
   isDueForReview,
   type MistakeCategory,
@@ -102,32 +103,11 @@ function getBrowserStorage(): KeyValueStorage | null {
 
 function normalizeLegacyBlunder(raw: Record<string, unknown>, userId: string): UserBlunderRecord {
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : Date.now();
-  const initial = createInitialSpacedState(createdAt);
   const historyMoves = Array.isArray(raw.historyMoves)
     ? raw.historyMoves.filter((m): m is string => typeof m === 'string')
     : [];
   const fen = typeof raw.fen === 'string' ? raw.fen : '';
-  const solveCount = typeof raw.solveCount === 'number' ? raw.solveCount : 0;
-  const failCount = typeof raw.failCount === 'number' ? raw.failCount : 0;
-  const legacyMastered = Boolean(raw.isMastered);
-  const streak =
-    typeof raw.streak === 'number' ? raw.streak : legacyMastered ? Math.max(3, solveCount) : solveCount;
-  const intervalDays =
-    typeof raw.intervalDays === 'number'
-      ? raw.intervalDays
-      : legacyMastered
-      ? 7
-      : solveCount > 0
-      ? 1
-      : 0;
-  const lastPracticedAt =
-    typeof raw.lastPracticedAt === 'number' ? raw.lastPracticedAt : undefined;
-  const nextReviewAt =
-    typeof raw.nextReviewAt === 'number'
-      ? raw.nextReviewAt
-      : lastPracticedAt && intervalDays > 0
-      ? lastPracticedAt + intervalDays * 24 * 60 * 60 * 1000
-      : createdAt;
+  const spacedState = normalizeSpacedState(raw, createdAt);
 
   const validCategories: MistakeCategory[] = [
     'hanging-piece',
@@ -171,15 +151,7 @@ function normalizeLegacyBlunder(raw: Record<string, unknown>, userId: string): U
         : 1,
     createdAt,
     lastOccurredAt: typeof raw.lastOccurredAt === 'number' ? raw.lastOccurredAt : createdAt,
-    nextReviewAt,
-    intervalDays,
-    easeFactor: typeof raw.easeFactor === 'number' ? raw.easeFactor : initial.easeFactor,
-    streak,
-    solveCount,
-    failCount,
-    lastPracticedAt,
-    lastSolveMs: typeof raw.lastSolveMs === 'number' ? raw.lastSolveMs : undefined,
-    isMastered: Boolean(raw.isMastered && streak >= 3 && intervalDays >= 7),
+    ...spacedState,
   };
 }
 

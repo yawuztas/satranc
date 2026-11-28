@@ -12,6 +12,8 @@ export interface MoveClassification {
   symbol: string;
   label: string;
   cpLoss: number;
+  /** True ONLY when Stockfish explicitly reported forced checkmate against the mover */
+  isMateBlunder?: boolean;
   badgeClass: string;
   textClass: string;
   dotClass: string;
@@ -84,6 +86,7 @@ export function classifyMove(params: {
         symbol: '??',
         label: 'Büyük Hata',
         cpLoss: 1000,
+        isMateBlunder: true,
         badgeClass: 'bg-rose-500/25 text-rose-200 border-rose-500/50',
         textClass: 'text-rose-400',
         dotClass: 'bg-rose-500',

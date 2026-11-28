@@ -236,6 +236,8 @@ export function countFenPieces(fen: string): number {
 
 /**
  * Classifies a chess mistake into an actionable training motif for spaced repetition & diagnosis.
+ * Only genuine forced mate threats (`isMateAgainstMover: true`) map to 'king-safety';
+ * large non-mate material losses (e.g. 900 cp hanging Queen) route to 'hanging-piece' or 'missed-tactic'.
  */
 export function classifyMistakeCategory(params: {
   beforeFen: string;
@@ -246,7 +248,7 @@ export function classifyMistakeCategory(params: {
 }): MistakeCategory {
   const { beforeFen, ply, cpLoss = 0, isMateAgainstMover, leftPieceHanging } = params;
 
-  if (isMateAgainstMover || cpLoss >= 800) {
+  if (isMateAgainstMover) {
     return 'king-safety';
   }
 
@@ -268,4 +270,61 @@ export function classifyMistakeCategory(params: {
   }
 
   return 'positional';
+}
+
+/**
+ * Normalizes a persisted spaced-repetition payload (including legacy pre-SM-2 records).
+ * Legacy records that lack proven `streak` and `intervalDays` NEVER inherit `isMastered = true`;
+ * their mastery & scheduling state is reset so they earn retention under the real SM-2 contract.
+ */
+export function normalizeSpacedState(
+  raw: Record<string, unknown>,
+  fallbackNow: number
+): SpacedRepetitionState {
+  const initial = createInitialSpacedState(fallbackNow);
+  const solveCount = typeof raw.solveCount === 'number' && raw.solveCount >= 0 ? raw.solveCount : 0;
+  const failCount = typeof raw.failCount === 'number' && raw.failCount >= 0 ? raw.failCount : 0;
+  const lastPracticedAt =
+    typeof raw.lastPracticedAt === 'number' ? raw.lastPracticedAt : undefined;
+  const lastSolveMs = typeof raw.lastSolveMs === 'number' ? raw.lastSolveMs : undefined;
+
+  const hasProvenSm2Schedule =
+    typeof raw.streak === 'number' &&
+    typeof raw.intervalDays === 'number' &&
+    typeof raw.nextReviewAt === 'number';
+
+  if (!hasProvenSm2Schedule) {
+    // Legacy pre-SM-2 record: preserve solve/fail counters, but reset unproven mastery & due schedule
+    return {
+      nextReviewAt: fallbackNow,
+      intervalDays: 0,
+      easeFactor: initial.easeFactor,
+      streak: 0,
+      solveCount,
+      failCount,
+      lastPracticedAt,
+      lastSolveMs,
+      isMastered: false,
+    };
+  }
+
+  const streak = Math.max(0, raw.streak as number);
+  const intervalDays = Math.max(0, raw.intervalDays as number);
+  const nextReviewAt = raw.nextReviewAt as number;
+  const easeFactor =
+    typeof raw.easeFactor === 'number' && raw.easeFactor >= 1.3 && raw.easeFactor <= 2.7
+      ? raw.easeFactor
+      : initial.easeFactor;
+
+  return {
+    nextReviewAt,
+    intervalDays,
+    easeFactor,
+    streak,
+    solveCount,
+    failCount,
+    lastPracticedAt,
+    lastSolveMs,
+    isMastered: Boolean(raw.isMastered) && streak >= 3 && intervalDays >= 7,
+  };
 }

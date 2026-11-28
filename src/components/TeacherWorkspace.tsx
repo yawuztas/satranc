@@ -1064,9 +1064,7 @@ export const TeacherWorkspace: React.FC = () => {
       beforeFen: lastRecord.beforeFen,
       ply: records.length,
       cpLoss: lastMoveClassification?.cpLoss,
-      isMateAgainstMover:
-        lastMoveClassification?.quality === 'blunder' &&
-        (lastMoveClassification?.cpLoss ?? 0) >= 800,
+      isMateAgainstMover: Boolean(lastMoveClassification?.isMateBlunder),
       leftPieceHanging: afterFeatures.friendlyHanging.length > 0,
     });
 
