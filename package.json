@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test scripts/verify-content.test.ts",
+    "verify:content": "node --test scripts/verify-content.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

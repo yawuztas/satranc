@@ -538,15 +538,20 @@ export const TeacherWorkspace: React.FC = () => {
     }
 
     setBotThinking(false);
+    setOpponentThreat(null);
+    nullMoveEvaluatedFenRef.current = '';
     stockfishService.evaluatePosition(fen, 12, (ev) => {
       setEngineEval(ev);
     });
 
-    nullMoveThreatService.detectThreat(fen, engineEvalRef.current?.score).then((threat) => {
-      if (gameRef.current.fen() === fen) {
-        setOpponentThreat(threat);
-      }
-    });
+    // If defender is directly in check, report immediately without waiting for Stockfish
+    if (game.inCheck()) {
+      nullMoveThreatService.detectThreat(fen).then((threat) => {
+        if (gameRef.current.fen() === fen) {
+          setOpponentThreat(threat);
+        }
+      });
+    }
 
     return () => {
       stockfishService.stop();
@@ -563,6 +568,29 @@ export const TeacherWorkspace: React.FC = () => {
     workspaceTab,
     isPreviewing,
   ]);
+
+  // 3A. Run Null-Move Threat Detection ONLY once Stockfish has a real baseline for the CURRENT FEN
+  const nullMoveEvaluatedFenRef = useRef<string>('');
+  useEffect(() => {
+    if (workspaceTab !== 'coach' || isPreviewing || botThinking || game.isGameOver()) return;
+    if (game.inCheck()) return;
+    const fen = game.fen();
+    if (!engineEval || engineEval.fen !== fen) return;
+    if (engineEval.depth < 8 && !engineEval.isMate) return;
+    if (nullMoveEvaluatedFenRef.current === fen) return;
+
+    nullMoveEvaluatedFenRef.current = fen;
+    let active = true;
+    nullMoveThreatService.detectThreat(fen, engineEval.score).then((threat) => {
+      if (active && gameRef.current.fen() === fen) {
+        setOpponentThreat(threat);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [game, engineEval, workspaceTab, isPreviewing, botThinking]);
 
   // 3B. Cache FEN evaluations & classify non-book moves accurately once engine evaluates afterFen
   useEffect(() => {
@@ -1166,7 +1194,7 @@ export const TeacherWorkspace: React.FC = () => {
                   )}
                 </div>
 
-                {accuracySummary.totalRated > 0 && (
+                {accuracySummary.totalRated > 0 && accuracySummary.accuracyPercent !== null && (
                   <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300 shrink-0">
                     Doğruluk <span className="font-mono">%{accuracySummary.accuracyPercent}</span>
                   </span>
@@ -1453,7 +1481,13 @@ export const TeacherWorkspace: React.FC = () => {
                               : 'bg-slate-600'
                           }`}
                         />
-                        <span>Rakip Tehdidi</span>
+                        <span>
+                          {currentTurnColor === color
+                            ? 'Rakip Tehdidi'
+                            : currentTurnColor === 'white'
+                            ? 'Siyahın Tehdidi'
+                            : 'Beyazın Tehdidi'}
+                        </span>
                       </span>
                       {opponentThreat?.isSevereThreat &&
                         opponentThreat.san &&

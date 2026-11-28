@@ -1,4 +1,11 @@
-export type MoveQuality = 'book' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+export type MoveQuality =
+  | 'book'
+  | 'best'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder'
+  | 'unrated';
 
 export interface MoveClassification {
   quality: MoveQuality;
@@ -12,8 +19,10 @@ export interface MoveClassification {
 }
 
 export interface AccuracySummary {
-  accuracyPercent: number;
+  /** Null when no moves have a reliable engine/book rating yet */
+  accuracyPercent: number | null;
   totalRated: number;
+  unratedCount: number;
   counts: Record<MoveQuality, number>;
 }
 
@@ -153,20 +162,22 @@ export function classifyMove(params: {
     };
   }
 
+  // Honest fallback: never fabricate a "Good Move" score when pre/post engine comparison is missing
   return {
-    quality: 'good',
-    symbol: '✅',
-    label: 'İyi Hamle',
+    quality: 'unrated',
+    symbol: '—',
+    label: 'Değerlendirme Yok',
     cpLoss: 0,
-    badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
-    textClass: 'text-teal-300',
-    dotClass: 'bg-teal-400',
-    summary: `${san} oynandı.`,
+    badgeClass: 'bg-slate-800/80 text-slate-300 border-slate-700',
+    textClass: 'text-slate-400',
+    dotClass: 'bg-slate-500',
+    summary: `${san} için hamle öncesi/sonrası motor kıyaslaması bulunmadığından puanlanmadı.`,
   };
 }
 
 /**
- * Computes Chess.com-like accuracy percentage and category counters across rated moves.
+ * Computes Chess.com-like accuracy percentage and category counters across genuinely rated moves.
+ * Unrated moves are excluded from the denominator so accuracy is never artificially inflated.
  */
 export function computeAccuracySummary(
   classifications: Array<MoveClassification | undefined>
@@ -178,6 +189,7 @@ export function computeAccuracySummary(
     inaccuracy: 0,
     mistake: 0,
     blunder: 0,
+    unrated: 0,
   };
 
   let weightedScoreSum = 0;
@@ -186,6 +198,8 @@ export function computeAccuracySummary(
   for (const cls of classifications) {
     if (!cls) continue;
     counts[cls.quality] += 1;
+    if (cls.quality === 'unrated') continue;
+
     totalRated += 1;
 
     // Smooth per-move accuracy contribution (0..100)
@@ -203,11 +217,12 @@ export function computeAccuracySummary(
   }
 
   const accuracyPercent =
-    totalRated > 0 ? Math.round(weightedScoreSum / totalRated) : 100;
+    totalRated > 0 ? Math.round(weightedScoreSum / totalRated) : null;
 
   return {
     accuracyPercent,
     totalRated,
+    unratedCount: counts.unrated,
     counts,
   };
 }

@@ -113,18 +113,18 @@ export const STRATEGY_CONCEPTS: StrategyConcept[] = [
     title: 'Azınlık Saldırısı (Minority Attack)',
     category: 'Oyun Ortası Planları',
     icon: 'Target',
-    fen: 'r1bq1rk1/pp1nbppp/2p1pn2/3p4/2PP4/2N1PN2/PP3PPP/R1BQ1RK1 w - - 0 8',
-    summary: 'Vezir gambiti yapılarında (Carlsbad yapısı) az sayıda piyonla rakibin piyon çoğunluğunun üzerine yürüyüp kronik zayıflık yaratma planıdır.',
-    explanation: 'Vezir kanadında az piyonunuz (örneğin a2-b2) olmasına rağmen b2-b4-b5 sürüşüyle rakibin c6 piyonuna çarparsanız, rakip ya izole ya da geri kalmış bir c6/d5 zayıflığı vermek zorunda kalır!',
+    fen: 'r1bq1rk1/pp1nbppp/2p1pn2/8/3P4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 9',
+    summary: 'Carlsbad piyon yapısında vezir kanadındaki 2 piyonla (a2-b2) rakibin 3 piyonluk çoğunluğuna (a7-b7-c6) yürüyüp kronik zayıflık yaratma planıdır.',
+    explanation: 'Vezir kanadında az piyonunuz (a2-b2) olmasına rağmen b2-b4-b5 sürüşüyle rakibin c6 piyonuna çarparsanız, rakip ya izole ya da geri kalmış bir c6/d5 zayıflığı vermek zorunda kalır!',
     rulesOfThumb: [
       'Azınlık saldırısının hedefi geçer piyon çıkarmak değil, rakipte geri kalmış piyon (backward pawn) bırakmaktır.',
       'Kaleyi açık c-hattına veya yarı açık b-hattına yerleştirerek baskıyı artırın.',
       'Şah kanadında sakin durun ve dikkati vezir kanadındaki c6 hedefine odaklayın.'
     ],
-    exampleMoves: ['b3', 'b6', 'Bb2', 'Bb7', 'Rc1'],
+    exampleMoves: ['b4', 'a6', 'a4', 'Re8', 'b5'],
     proTips: 'Vezir Gambiti Reddedildi (QGD) Değişim Varyantında beyazların en klasik ve en öğretici uzun vadeli planıdır.',
     arrows: [['b2', 'b4', 'green'], ['b4', 'b5', 'green'], ['a1', 'c1', 'blue']],
-    highlightSquares: ['c6', 'd5']
+    highlightSquares: ['c6', 'b5']
   },
   {
     id: 'opposite-castling-storm',

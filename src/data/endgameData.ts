@@ -3,43 +3,43 @@ import type { EndgameLesson } from '../types/endgame';
 export const ENDGAME_LESSONS: EndgameLesson[] = [
   {
     id: 'opposition-basic',
-    title: 'Doğrudan Opozisyon (Direct Opposition)',
+    title: 'Doğrudan Opozisyon & Yedek Tempo',
     category: 'Piyon Sonları',
     difficulty: 'Temel',
-    startingFen: '4k3/8/8/4P3/8/8/4K3/8 w - - 0 1',
+    startingFen: '4k3/8/8/8/4K3/4P3/8/8 w - - 0 1',
     playerColor: 'white',
-    summary: 'Şahların aralarında tek bir kare kalarak yüz yüze gelmesine Opozisyon denir. Opozisyona sahip olan taraf, rakip şahı geri çekilmeye zorlar.',
-    grandmasterPrinciple: 'Şah piyonun önünden gitmelidir! Asla şahınızı piyonun arkasında bırakmayın.',
-    keyRule: 'Hamle sırası rakipteyken opozisyonu alan taraf avantajlıdır; çünkü rakip şah kapıyı açmak (yana veya geriye çekilmek) zorundadır.',
+    summary: 'Şahların aralarında tek bir kare kalarak yüz yüze gelmesine Opozisyon denir. Şah piyonun önündeyken yedek piyon temposuyla opozisyonu alıp rakip şahı kenara iteriz.',
+    grandmasterPrinciple: 'Şah daima piyonun önünden gitmelidir! Piyonu bir kare geride tutmak altın değerinde bir "yedek tempo" sağlar.',
+    keyRule: 'Hamle sırası rakipteyken opozisyona giren taraf kazanır; rakip şah yana çekilmek zorunda kalır ve siz karşı kanattan 6. yataya sızarsınız.',
     steps: [
       {
         ply: 1,
-        expectedMove: 'Ke3',
-        explanation: 'Şahınızı doğrudan merkeze getirerek e-hattındaki kontrolü artırın ve siyah şahın e6 karesine inmesini engelleyin.',
-        keyConcept: 'Şahı piyonun önüne sürmek',
-        arrows: [['e2', 'e3', 'blue'], ['e3', 'e4', 'green']],
+        expectedMove: 'Ke5',
+        explanation: 'Şahınızı piyonun önünde cesurca 5. yataya (e5) sürün; siyah şahın yolunu kesip 6. yatay anahtar karelerini tehdit edin.',
+        keyConcept: 'Şahı piyonun önünde ilerletmek',
+        arrows: [['e4', 'e5', 'green'], ['e5', 'd6', 'blue'], ['e5', 'f6', 'blue']],
         opponentReply: {
           san: 'Ke7',
-          explanation: 'Siyah şah savunma için e7 karesine yerleşiyor.'
+          explanation: 'Siyah şah doğrudan e7 karesine gelerek opozisyon aldı.'
         }
       },
       {
         ply: 2,
-        expectedMove: 'Ke4',
-        explanation: 'Harika! Şimdi şahı piyonun önüne geçirdiniz. Siyah şahın doğrudan karşısına geçmeye (opozisyona) hazırlanıyorsunuz.',
-        keyConcept: 'İleri şah aktifliği',
+        expectedMove: 'e4',
+        explanation: 'Altın yedek tempo! Piyonu e4 karesine sürerek hamle sırasını siyaha devrettiniz; artık yüz yüze konumda opozisyon sizde!',
+        keyConcept: 'Yedek piyon temposu ile opozisyonu almak',
         arrows: [['e3', 'e4', 'green']],
         opponentReply: {
-          san: 'Ke6',
-          explanation: 'Siyah şah doğrudan e6 karesine gelerek opozisyon aldı.'
+          san: 'Kd7',
+          explanation: 'Siyah şah opozisyonda sıkıştığı için d7 karesine çekilerek f6 kapısını açmak zorunda kaldı.'
         }
       },
       {
         ply: 3,
-        expectedMove: 'Kd4',
-        explanation: 'Siyah şah opozisyonda olduğu için kanattan aşma (outflanking) manevrasına başlıyoruz.',
+        expectedMove: 'Kf6',
+        explanation: 'Mükemmel kanattan aşma (outflanking)! Şahınız 6. yatay anahtar karesine (f6) yerleşti — artık piyonun terfisi garanti.',
         keyConcept: 'Kanattan aşma manevrası (Outflanking)',
-        arrows: [['e4', 'd4', 'green'], ['d4', 'd5', 'blue']]
+        arrows: [['e5', 'f6', 'green']]
       }
     ]
   },
@@ -90,60 +90,71 @@ export const ENDGAME_LESSONS: EndgameLesson[] = [
     title: 'Lucena Konumu & Köprü Kurma (The Bridge)',
     category: 'Kale Sonları',
     difficulty: 'Büyükusta Tekniği',
-    startingFen: '1K1k4/1P6/8/8/8/8/r7/5R2 w - - 0 1',
+    startingFen: '4K3/4P1k1/8/8/8/8/r7/5R2 w - - 0 1',
     playerColor: 'white',
-    summary: 'Kale oyun sonlarının EN ÖNEMLİ kazanç tekniğidir! Piyon 7. yataydadır, beyaz şah önündedir. Beyaz kale ile "köprü" kurarak siyah kalenin sürekli şahlarını keser.',
-    grandmasterPrinciple: 'Beyaz kale 4. yataya yerleştirilir ("Köprü hazırlığı"). Şah dışarı çıkar ve kale şahlardan birine siper olur.',
-    keyRule: '1. Rf4! ile kaleyi 4. yataya atın. Şahı çıkardıktan sonra siyah kalenin şahlarını kendi kalenizle kesin.',
+    summary: 'Kale oyun sonlarının EN ÖNEMLİ kazanç tekniğidir! Piyon 7. yataydadır, beyaz şah önündedir ve siyah şah f-hattından kesilmiştir. Beyaz kale 4. yatayda "köprü" kurarak sürekli şahları keser.',
+    grandmasterPrinciple: 'Beyaz kale 4. yataya yerleştirilir ("Köprü hazırlığı"). Şah dışarı çıkıp 5. yataya iner ve kale şahlara siper olur.',
+    keyRule: '1. Rf4! ile kaleyi 4. yataya atın. Şahı e7 piyonunu koruyarak dışarı çıkarın, 5. yataya inince Re4! köprüsüyle şahları kesin.',
     steps: [
       {
         ply: 1,
         expectedMove: 'Rf4',
-        explanation: 'Lucena tekniğinin anahtarı: Kaleyi tam 4. yataya yerleştirmek! Bu kale az sonra şahımızın arkasına köprü (siper) olacak.',
+        explanation: 'Lucena tekniğinin anahtarı: Kaleyi tam 4. yataya yerleştirerek hem siyah şahı f-hattından kesmeye devam edin hem de az sonra kurulacak köprüyü hazırlayın.',
         keyConcept: '4. Yatay Köprü Hazırlığı',
         arrows: [['f1', 'f4', 'green']],
         opponentReply: {
           san: 'Ra1',
-          explanation: 'Siyah kale şah çekecek kare arıyor.'
+          explanation: 'Siyah kale arkadan şah çekmek için 1. yataya iniyor.'
         }
       },
       {
         ply: 2,
-        expectedMove: 'Kc7',
-        explanation: 'Şah piyonun önünden çıkarak yolu açıyor. Siyah kale şimdi arkadan şah çekecektir.',
+        expectedMove: 'Kd7',
+        explanation: 'Şah piyonun önünden çıkarak terfi yolunu açıyor ve e7 piyonunu korumayı sürdürüyor.',
         keyConcept: 'Şahı piyonun önünden çıkarmak',
-        arrows: [['b8', 'c7', 'green']],
+        arrows: [['e8', 'd7', 'green']],
         opponentReply: {
-          san: 'Rc1+',
-          explanation: 'Siyah kale şah çekerek şahı piyonun yakınından uzaklaştırmaya çalışıyor.'
+          san: 'Rd1+',
+          explanation: 'Siyah kale şah çekerek şahı piyonun yanından uzaklaştırmaya çalışıyor.'
         }
       },
       {
         ply: 3,
-        expectedMove: 'Kd6',
-        explanation: 'Şahımızı d6 karesine ilerletiyoruz. Hedefimiz kalenin bulunduğu 4. yataya kadar inmek!',
-        keyConcept: 'Merkeze ve kaleye doğru inme',
-        arrows: [['c7', 'd6', 'green']],
+        expectedMove: 'Ke6',
+        explanation: 'Şahı e6 karesine indirip hem e7 piyonunu koruyun hem 4. yataydaki kaleye yaklaşın.',
+        keyConcept: 'Piyonu koruyarak aşağı inme',
+        arrows: [['d7', 'e6', 'green']],
         opponentReply: {
-          san: 'Rd1+',
+          san: 'Re1+',
           explanation: 'Siyah kale bir kez daha şah çekiyor.'
         }
       },
       {
         ply: 4,
-        expectedMove: 'Ke5',
-        explanation: 'Bir adım daha yaklaştık! Siyah kalenin son şahında köprü kurulacak.',
-        keyConcept: 'Köprüye son adım',
-        arrows: [['d6', 'e5', 'green']],
+        expectedMove: 'Kd6',
+        explanation: 'e7 piyonunu bırakmadan d6 karesine geçin; siyah kale d-hattından tekrar şah çekmek zorunda.',
+        keyConcept: 'Zikzakla kaleye yaklaşma',
+        arrows: [['e6', 'd6', 'green']],
         opponentReply: {
-          san: 'Re1+',
-          explanation: 'Siyahın son çaresi şah çekmek.'
+          san: 'Rd1+',
+          explanation: 'Siyah şah çekmeye devam ediyor.'
         }
       },
       {
         ply: 5,
+        expectedMove: 'Ke5',
+        explanation: '5. yataya ulaştık! Siyah kale şimdi e1 karesinden son kez şah çektiğinde köprüyü kuracağız.',
+        keyConcept: '5. Yataya Ulaşma',
+        arrows: [['d6', 'e5', 'green']],
+        opponentReply: {
+          san: 'Re1+',
+          explanation: 'Siyahın son çaresi e-hattından şah çekmek.'
+        }
+      },
+      {
+        ply: 6,
         expectedMove: 'Re4',
-        explanation: 'İŞTE BÜYÜKUSTA KÖPRÜSÜ (THE BRIDGE)! Kale şahın önüne siper oldu. Siyah kale değişmek zorundadır ve piyon bir sonraki hamlede b8=Q ile vezir çıkar!',
+        explanation: 'İŞTE BÜYÜKUSTA KÖPRÜSÜ (THE BRIDGE)! Kale e4 karesinde şahın önüne siper oldu; siyah kale değişmek zorundadır ve piyon bir sonraki hamlede e8=Q ile vezir çıkar!',
         keyConcept: 'Lucena Köprüsünün Tamamlanması',
         arrows: [['f4', 'e4', 'green']]
       }
@@ -154,29 +165,29 @@ export const ENDGAME_LESSONS: EndgameLesson[] = [
     title: 'Philidor Savunması (3./6. Yatay Kalesi)',
     category: 'Kale Sonları',
     difficulty: 'Orta Seviye',
-    startingFen: '4k3/R7/8/4P3/8/8/r7/4K3 b - - 0 1',
+    startingFen: '4k3/7R/8/4PK2/8/8/r7/8 b - - 0 1',
     playerColor: 'black',
     summary: 'Piyon gerisinde olan taraf için kale oyun sonlarında beraberliği kurtarmanın EN TEMEL yöntemidir. François-André Danican Philidor tarafından 1777 yılında bulunmuştur.',
-    grandmasterPrinciple: 'Savunma yapan taraf kalesini kendi 3. (siyah için 6.) yatayında tutarak rakip şahın yaklaşmasını engeller; piyon sürülünce hemen en arkaya geçer.',
+    grandmasterPrinciple: 'Savunma yapan taraf kalesini kendi 3. (siyah için 6.) yatayında tutarak rakip şahın 6. yataya çıkmasını engeller; piyon sürülünce hemen en arkaya geçer.',
     keyRule: '1) Kaleyi 6. yatayda beklet. 2) Beyaz piyon e6 sürülünce kaleyi hemen 1. yataya indir ve arkadan sürekli şah çek!',
     steps: [
       {
         ply: 1,
         expectedMove: 'Ra6',
-        explanation: 'Doğru prensip! Kalenizi 6. yataya (beyazın 3. yatayı) yerleştirerek beyaz şahın e6 karesine ilerlemesine duvar örün.',
+        explanation: 'Doğru prensip! Kalenizi 6. yataya (beyazın 3. yatayı) yerleştirerek f5 şahının e6 ve f6 karelerine sızmasına duvar örün.',
         keyConcept: '6. Yatay Savunma Duvarı',
         arrows: [['a2', 'a6', 'green']],
         opponentReply: {
-          san: 'Kf2',
-          explanation: 'Beyaz şah merkeze doğru yaklaşıyor.'
+          san: 'Rb7',
+          explanation: 'Beyaz kale bekleyerek siyahın 6. yatay duvarından ayrılmasını umuyor.'
         }
       },
       {
         ply: 2,
-        expectedMove: 'Rb6',
-        explanation: 'Pasif ve sabırlı bekleme! Piyon sürülene kadar kalenizi kesinlikle 6. yataydan indirmeyin.',
+        expectedMove: 'Rc6',
+        explanation: 'Sabırlı bekleme! Piyon sürülene kadar kalenizi kesinlikle 6. yataydan indirmeyin.',
         keyConcept: '6. Yatayda Sabırla Bekleme',
-        arrows: [['a6', 'b6', 'green']],
+        arrows: [['a6', 'c6', 'green']],
         opponentReply: {
           san: 'e6',
           explanation: 'Beyaz sabırsızlanıp piyonu sürdü ve şahının sığınacağı e6 karesini kendi eliyle kapattı!'
@@ -184,10 +195,10 @@ export const ENDGAME_LESSONS: EndgameLesson[] = [
       },
       {
         ply: 3,
-        expectedMove: 'Rb1',
-        explanation: 'MÜKEMMEL! Piyon sürüldüğü an kaleyi 1. yataya indiriyoruz. Şimdi beyaz şah arkadan gelecek durdurulamaz şah çekişlerden saklanamaz; kesin beraberlik!',
+        expectedMove: 'Rc1',
+        explanation: 'MÜKEMMEL! Piyon sürüldüğü an kaleyi 1. yataya indiriyoruz. Beyaz şah artık arkadan gelecek durdurulamaz şah çekişlerden saklanamaz; kesin beraberlik!',
         keyConcept: 'Arkadan Sürekli Şah Geçişi',
-        arrows: [['b6', 'b1', 'green']]
+        arrows: [['c6', 'c1', 'green']]
       }
     ]
   },
@@ -196,40 +207,40 @@ export const ENDGAME_LESSONS: EndgameLesson[] = [
     title: 'Ters Renkli Filler Kalesi (Fortress)',
     category: 'Hafif Taş Sonları',
     difficulty: 'Orta Seviye',
-    startingFen: '8/8/4k3/4P3/8/5B2/8/4b1K1 w - - 0 1',
+    startingFen: '8/8/4k3/4p3/8/5B2/8/4b1K1 w - - 0 1',
     playerColor: 'white',
-    summary: 'Ters renkli filler oyun sonlarında inanılmaz bir beraberlik eğilimine sahiptir. Piyon geri olsanız bile karşı filin kontrol edemediği karelerde geçilmez bir kale (fortress) kurabilirsiniz.',
-    grandmasterPrinciple: 'Rakip şahın piyonunuzu alıp geçmesini veya karşı kanada sızmasını engelleyen ters renk blokajı kurun.',
-    keyRule: 'Rakip fil asla sizin filinizi tehdit edemez çünkü farklı renk karelerde hareket ederler; temel diyagonalleri tutmak yeterlidir.',
+    summary: 'Ters renkli filler oyun sonlarında güçlü bir beraberlik eğilimine sahiptir. Piyon geride olsanız bile karşı filin kontrol edemediği renkteki blokaj karesini tutup geçilmez bir kale (fortress) kurabilirsiniz.',
+    grandmasterPrinciple: 'Rakip piyonun hemen önündeki, kendi filinizin rengindeki kareyi kilitleyin ve şahınızla destekleyin.',
+    keyRule: 'Siyahın koyu renkli fili beyaz e4 karesine asla dokunamaz; beyaz fil e4 karesine yerleşince siyah piyon ilerleyemez!',
     steps: [
       {
         ply: 1,
-        expectedMove: 'Bg4+',
-        explanation: 'Şah çekerek siyah şahın hareket alanını sınırlandırın ve piyonu savunan çaprazı güçlendirin.',
-        keyConcept: 'Çapraz Şah ile Tempo',
-        arrows: [['f3', 'g4', 'green']],
+        expectedMove: 'Be4',
+        explanation: 'Mükemmel blokaj! Açık renkli filiniz e4 karesini kilitler; siyahın koyu renkli fili bu fili asla kovalayamaz.',
+        keyConcept: 'Ters Renk Blokaj Karesi',
+        arrows: [['f3', 'e4', 'green']],
         opponentReply: {
-          san: 'Kxe5',
-          explanation: 'Siyah şah e5 piyonunu aldı.'
+          san: 'Kd6',
+          explanation: 'Siyah şah merkezden sızmak için yaklaşıyor.'
         }
       },
       {
         ply: 2,
-        expectedMove: 'Kg2',
-        explanation: 'Şahınızı merkeze doğru yaklaştırarak rakibin ileri karakol kurmasını engelleyin.',
-        keyConcept: 'Şahı Aktifleştirme',
-        arrows: [['g1', 'g2', 'green']],
+        expectedMove: 'Kf1',
+        explanation: 'Şahınızı merkeze yaklaştırarak siyah şahın d4/e3 karelerine girmesini engelleyin.',
+        keyConcept: 'Şahı Savunmaya Getirmek',
+        arrows: [['g1', 'f1', 'green']],
         opponentReply: {
-          san: 'Kf4',
-          explanation: 'Siyah şah g4 filine yaklaştı.'
+          san: 'Kc5',
+          explanation: 'Siyah şah d4 karesini hedefliyor.'
         }
       },
       {
         ply: 3,
-        expectedMove: 'Bf3',
-        explanation: 'Güvenli diyagonale geri dönerek tam beraberlik kalesi (fortress) kuruldu!',
-        keyConcept: 'Güvenli Savunma Çaprazı',
-        arrows: [['g4', 'f3', 'green']]
+        expectedMove: 'Ke2',
+        explanation: 'Şah merkeze ulaştı ve e1 filini kovarak e3/d3 karelerini kontrol altına aldı — geçilmez beraberlik kalesi (fortress)!',
+        keyConcept: 'Kırılmaz Beraberlik Kalesi',
+        arrows: [['f1', 'e2', 'green']]
       }
     ]
   },

@@ -4,6 +4,7 @@ import { Chessboard } from './Chessboard';
 import { MIDDLEGAME_SCENARIOS, type MiddlegameScenario } from '../data/middlegameData';
 import { stockfishService } from '../services/stockfishService';
 import { soundManager } from '../utils/sound';
+import type { EngineEvaluation } from '../types/chess';
 import {
   Compass,
   RotateCcw,
@@ -21,11 +22,12 @@ export const MiddlegameCoach: React.FC = () => {
   const [selectedMoveIndex, setSelectedMoveIndex] = useState<number | null>(null);
   const [continueVsBot, setContinueVsBot] = useState<boolean>(false);
   const [botThinking, setBotThinking] = useState<boolean>(false);
+  const [engineEval, setEngineEval] = useState<EngineEvaluation | null>(null);
   const [feedback, setFeedback] = useState<{
-    type: 'best' | 'playable' | 'mistake';
+    type: 'best' | 'playable' | 'mistake' | 'custom';
     title: string;
     explanation: string;
-    rating: number;
+    badgeLabel: string;
   } | null>(null);
 
   const gameRef = useRef(game);
@@ -36,42 +38,49 @@ export const MiddlegameCoach: React.FC = () => {
     return () => stockfishService.stop();
   }, []);
 
-  // Engine Auto-Play when continuing scenario against Stockfish
+  // Engine Live Verification & Auto-Play when continuing scenario against Stockfish
   useEffect(() => {
-    if (!continueVsBot || game.isGameOver()) {
+    const fen = game.fen();
+    if (game.isGameOver()) {
       setBotThinking(false);
       return;
     }
 
     const playerTurnChar = selectedScenario.playerTurn === 'white' ? 'w' : 'b';
-    if (game.turn() === playerTurnChar) {
-      setBotThinking(false);
-      return;
+    const isBotTurn = continueVsBot && game.turn() !== playerTurnChar;
+
+    if (isBotTurn) {
+      if (botHandledFenRef.current === fen) return;
+      setBotThinking(true);
+      stockfishService.evaluatePosition(fen, 10, (ev) => {
+        setEngineEval(ev);
+        if (botHandledFenRef.current === fen || gameRef.current.fen() !== fen) return;
+        if (ev.bestMove && ev.bestMove.length >= 4) {
+          botHandledFenRef.current = fen;
+          const uci = ev.bestMove;
+          window.setTimeout(() => {
+            if (gameRef.current.fen() !== fen) return;
+            const next = new Chess(fen);
+            try {
+              const moved = next.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+              setBotThinking(false);
+              if (moved) {
+                setGame(next);
+                soundManager.playMove();
+              }
+            } catch {
+              setBotThinking(false);
+            }
+          }, 450);
+        }
+      });
+      return () => stockfishService.stop();
     }
 
-    const fen = game.fen();
-    if (botHandledFenRef.current === fen) return;
-
-    setBotThinking(true);
-    stockfishService.evaluatePosition(fen, 10, (ev) => {
-      if (botHandledFenRef.current === fen || gameRef.current.fen() !== fen) return;
-      if (ev.bestMove && ev.bestMove.length >= 4) {
-        botHandledFenRef.current = fen;
-        const uci = ev.bestMove;
-        window.setTimeout(() => {
-          if (gameRef.current.fen() !== fen) return;
-          const next = new Chess(fen);
-          try {
-            const moved = next.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
-            setBotThinking(false);
-            if (moved) {
-              setGame(next);
-              soundManager.playMove();
-            }
-          } catch {
-            setBotThinking(false);
-          }
-        }, 450);
+    setBotThinking(false);
+    stockfishService.evaluatePosition(fen, 11, (ev) => {
+      if (gameRef.current.fen() === fen) {
+        setEngineEval(ev);
       }
     });
 
@@ -123,10 +132,11 @@ export const MiddlegameCoach: React.FC = () => {
       else soundManager.playMove();
       if (!continueVsBot) {
         setFeedback({
-          type: 'playable',
+          type: 'custom',
           title: `Oynanan Hamle: ${move.san}`,
-          explanation: 'Konumda kendi devam yolunuzu test ediyorsunuz. İsterseniz üstten "Bota Karşı Devam Et" açabilirsiniz.',
-          rating: 75
+          explanation:
+            'Bu hamle editoryal aday listesinde yer almıyor. Tahtanın altındaki canlı Stockfish değerlendirmesinden objektif sonucu takip edebilir veya "Bota Karşı Devam Et" açabilirsin.',
+          badgeLabel: 'Serbest Varyant',
         });
       }
     } catch {
@@ -153,11 +163,18 @@ export const MiddlegameCoach: React.FC = () => {
         soundManager.playMove();
       }
 
+      const editorialBadge =
+        candidate.quality === 'best'
+          ? 'Editoryal: Önerilen Plan'
+          : candidate.quality === 'mistake'
+          ? 'Editoryal: Tipik Hata'
+          : 'Editoryal: Alternatif';
+
       setFeedback({
         type: candidate.quality,
         title: candidate.title,
         explanation: candidate.explanation,
-        rating: candidate.strategicRating
+        badgeLabel: editorialBadge,
       });
     } catch (e) {
       console.error(e);
@@ -260,15 +277,30 @@ export const MiddlegameCoach: React.FC = () => {
               onMove={handleBoardMove}
             />
 
-            {/* Bottom status */}
-            <div className="mt-3 bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-center justify-between text-xs text-slate-300">
-              <span className="flex items-center gap-1.5 font-medium">
-                Sıra: <strong className="text-emerald-400">{game.turn() === 'w' ? 'Beyaz' : 'Siyah'}</strong>
-                {botThinking && <span className="text-[11px] text-amber-400 animate-pulse ml-1">(Düşünüyor...)</span>}
-              </span>
-              <span className="text-[11px] text-slate-400">
-                Tema: <strong className="text-white">{selectedScenario.theme}</strong>
-              </span>
+            {/* Bottom status + Real Stockfish Verification */}
+            <div className="mt-3 bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs text-slate-300">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-medium">
+                  Sıra: <strong className="text-emerald-400">{game.turn() === 'w' ? 'Beyaz' : 'Siyah'}</strong>
+                  {botThinking && <span className="text-[11px] text-amber-400 animate-pulse ml-1">(Düşünüyor...)</span>}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Tema: <strong className="text-white">{selectedScenario.theme}</strong>
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-800/80 pt-1.5 text-[11px]">
+                <span className="text-slate-400">Stockfish Doğrulaması (D{engineEval?.depth || 0}):</span>
+                {engineEval && engineEval.fen === game.fen() ? (
+                  <span className="font-mono font-bold text-emerald-300">
+                    {engineEval.bestMoveSan || engineEval.bestMove || '—'} •{' '}
+                    {engineEval.isMate
+                      ? `#${engineEval.mateIn}`
+                      : `${engineEval.score >= 0 ? '+' : ''}${(engineEval.score / 100).toFixed(2)}`}
+                  </span>
+                ) : (
+                  <span className="text-slate-500">Hesaplanıyor...</span>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -331,12 +363,17 @@ export const MiddlegameCoach: React.FC = () => {
 
           {/* Candidate Moves (Aday Hamleler) */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <h4 className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-amber-400" />
-              <span>Aday Hamleler: Hangisini Oynarsın?</span>
-            </h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                <span>Aday Planlar</span>
+              </h4>
+              <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                Editoryal Rehber
+              </span>
+            </div>
             <p className="text-[11px] text-slate-400">
-              Tahtada taş sürükleyerek veya aşağıdaki seçeneklere tıklayarak hamlenizi test edin:
+              Aşağıdaki etiketler konumsal öğretim amaçlı editoryal önerilerdir; tahtanın altında canlı Stockfish skoru da ayrıca gösterilir.
             </p>
 
             <div className="space-y-2">
@@ -373,13 +410,15 @@ export const MiddlegameCoach: React.FC = () => {
                     ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
                     : feedback.type === 'mistake'
                     ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                    : feedback.type === 'custom'
+                    ? 'bg-slate-800/70 border-slate-700 text-slate-200'
                     : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
                 }`}
               >
-                <div className="flex items-center justify-between font-bold">
+                <div className="flex items-center justify-between gap-2 font-bold">
                   <span>{feedback.title}</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-slate-950 font-mono">
-                    Strateji Puanı: %{feedback.rating}
+                  <span className="px-2 py-0.5 rounded text-[10px] bg-slate-950 font-semibold shrink-0">
+                    {feedback.badgeLabel}
                   </span>
                 </div>
                 <p className="text-slate-300 text-[11px] leading-relaxed">

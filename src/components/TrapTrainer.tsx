@@ -44,6 +44,7 @@ export const TrapTrainer: React.FC = () => {
   const [feedbackMessage, setFeedbackMessage] = useState<string>('');
   const [hintActive, setHintActive] = useState<boolean>(false);
   const [lastMove, setLastMove] = useState<Key[] | undefined>(undefined);
+  const [pendingPromotion, setPendingPromotion] = useState<{ orig: Key; dest: Key } | null>(null);
 
   // Review Mode State
   const [reviewIndex, setReviewIndex] = useState<number>(0);
@@ -62,6 +63,7 @@ export const TrapTrainer: React.FC = () => {
     setPuzzleStep(0);
     setPuzzleStatus('playing');
     setHintActive(false);
+    setPendingPromotion(null);
     setFeedbackMessage(`Rakip az önce ${trap.blunderMoveSan} oynayarak büyük bir hata yaptı! Şimdi sıradaki ölümcül hamleyi bul.`);
     if (blunderMoveObj) {
       setLastMove([blunderMoveObj.from as Key, blunderMoveObj.to as Key]);
@@ -89,15 +91,16 @@ export const TrapTrainer: React.FC = () => {
     return dests;
   };
 
-  // Handle user move in Puzzle Mode
-  const handleUserMove = (orig: Key, dest: Key) => {
+  // Apply a user move (with explicit promotion piece when promoting)
+  const applyUserMove = (orig: Key, dest: Key, promotion?: 'q' | 'r' | 'b' | 'n') => {
     if (puzzleStatus === 'solved') return;
 
     const currentChess = new Chess(chessInstance.fen());
-    const attemptedMove = currentChess.move({ from: orig, to: dest, promotion: 'q' });
+    const attemptedMove = currentChess.move({ from: orig, to: dest, promotion });
 
     if (!attemptedMove) return;
 
+    setPendingPromotion(null);
     const expectedSan = selectedTrap.solutionMoves[puzzleStep];
 
     // Check if user's move matches expected solution
@@ -151,6 +154,24 @@ export const TrapTrainer: React.FC = () => {
       soundManager.playError();
       setFeedbackMessage(`❌ ${attemptedMove.san} doğru hamle değil. Rakibe fırsat vermeden en keskin hamleyi ara!`);
     }
+  };
+
+  // Handle user move in Puzzle Mode (asks for promotion piece when pawn reaches 1st/8th rank)
+  const handleUserMove = (orig: Key, dest: Key) => {
+    if (puzzleStatus === 'solved') return;
+    const piece = chessInstance.get(orig as Parameters<Chess['get']>[0]);
+    const isPromotionRank = dest[1] === '8' || dest[1] === '1';
+    if (piece?.type === 'p' && isPromotionRank) {
+      const legalPromos = chessInstance
+        .moves({ verbose: true })
+        .filter((m) => m.from === orig && m.to === dest && m.promotion);
+      if (legalPromos.length > 0) {
+        setPendingPromotion({ orig, dest });
+        setFeedbackMessage('Piyon terfi ediyor! Hangi taşa terfi edeceğini seç (dikkat: bazen vezir yerine AT en güçlüsüdür!).');
+        return;
+      }
+    }
+    applyUserMove(orig, dest, 'q');
   };
 
   // Provide hint
@@ -316,6 +337,32 @@ export const TrapTrainer: React.FC = () => {
               />
             )}
           </div>
+
+          {/* Inline Promotion Picker (essential for underpromotion traps like Lasker Trap) */}
+          {mode === 'puzzle' && pendingPromotion && (
+            <div className="w-full max-w-[500px] mt-3 rounded-xl border border-amber-500/50 bg-amber-950/35 p-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-amber-200">Terfi Taşını Seç:</span>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { code: 'q', label: '♕ Vezir' },
+                    { code: 'n', label: '♘ At' },
+                    { code: 'r', label: '♖ Kale' },
+                    { code: 'b', label: '♗ Fil' },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.code}
+                    type="button"
+                    onClick={() => applyUserMove(pendingPromotion.orig, pendingPromotion.dest, p.code)}
+                    className="rounded-lg border border-amber-400/40 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-500/20 transition"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Puzzle Mode Action Toolbar */}
           {mode === 'puzzle' ? (

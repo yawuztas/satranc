@@ -81,18 +81,18 @@ export const MIDDLEGAME_SCENARIOS: MiddlegameScenario[] = [
     id: 'seventh-rank-rook',
     title: '7. Yataya Kale Sızması (Domination)',
     subtitle: 'Açık Hatların Nihai Amacı',
-    fen: '2r2rk1/pp1b1ppp/4p3/3p4/8/P1N5/1P2RPPP/4R1K1 w - - 0 20',
+    fen: '2rr2k1/1p1b1ppp/2p5/3p4/8/P1N5/1PP1RPPP/4R1K1 w - - 0 20',
     playerTurn: 'white',
     theme: 'Açık Hatlar',
     imbalances: {
       minorPieces: 'Tahtadaki hafif taş sayısı az; kalelerin gücü maksimum seviyeye çıkmıştır.',
       pawnStructure: 'Siyahın zayıf d5 ve b7 piyonları açıkta.',
-      spaceAndFiles: 'e-hattı beyazın çiftlenmiş kalelerinin tam kontrolündedir!',
+      spaceAndFiles: 'Açık e-hattı beyazın çiftlenmiş kalelerinin tam kontrolündedir!',
       kingSafety: 'Beyazın şahı güvenli (h2/g2/f2 piyon kalkanı), siyahın şahı son yatay mat tehditlerine maruz kalabilir.',
       worstPiece: {
-        piece: 'Beyaz Kale (e1)',
-        square: 'e1',
-        advice: 'e2 kalenizi e7 karesine (7. yataya) sürdüğünüzde arkasındaki e1 kalesi desteğiyle oyunu bitirecektir.'
+        piece: 'Beyaz Kale (e2)',
+        square: 'e2',
+        advice: 'e2 kalenizi e7 karesine (7. yataya) sürdüğünüzde arkasındaki e1 kalesi desteğiyle siyahın taşlarını felç edecektir.'
       },
       recommendedPlan: 'Re7 ile 7. yataya inin, siyahın b7 ve d7 taşlarına çifte baskı kurarak rakibi felç edin.'
     },
@@ -115,7 +115,7 @@ export const MIDDLEGAME_SCENARIOS: MiddlegameScenario[] = [
         san: 'Nxd5',
         quality: 'mistake',
         title: 'Hatalı Taktik Acelecilik',
-        explanation: 'Gereksiz feda: Siyah e6xd5 ile taşı alır ve kale sızmasını bozar.',
+        explanation: 'Gereksiz feda: Siyah c6xd5 ile taşı alır ve beyazın hat üstünlüğü boşa gider.',
         strategicRating: 25
       }
     ],
@@ -171,16 +171,16 @@ export const MIDDLEGAME_SCENARIOS: MiddlegameScenario[] = [
     id: 'greek-gift',
     title: 'Yunan Hediyesi (Bxh7+ Fil Fedası)',
     subtitle: 'Savunmasız Şah Kanadı Hücumu',
-    fen: 'r1bq1rk1/pp1n1ppp/2pbp3/3pP3/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10',
+    fen: 'r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQ1RK1 w - - 0 9',
     playerTurn: 'white',
     theme: 'Şah Saldırısı',
     imbalances: {
-      minorPieces: 'Beyaz d3 fili, f3 atı ve d1 veziri şah kanadına tam koordine bakıyor. Siyahın f6 atı olmadığı için h7 piyonu savunmasız.',
+      minorPieces: 'Beyaz d3 fili, f3 atı ve d1 veziri şah kanadına tam koordine bakıyor. Siyahın f6 atı yok ve b4 fili şah savunmasından tamamen uzak.',
       pawnStructure: 'e5 piyonu siyahın f6 karesine at getirmesini engelliyor (h7 savunmasını kesen kilit çivi!).',
-      spaceAndFiles: 'h1-h7 diyagonali ve c1-h6 çaprazı beyazın hızlı hücumuna tamamen açık.',
+      spaceAndFiles: 'b1-h7 diyagonali ve c1-h6 çaprazı beyazın hızlı hücumuna tamamen açık.',
       kingSafety: 'Siyah şah rok atmış olsa da savunma taşı (Nf6) yokluğunda klasik fedaya açık.',
       worstPiece: {
-        piece: 'Beyaz Vezir (d1) & At (f3)',
+        piece: 'Beyaz At (f3) & Fil (d3)',
         square: 'f3',
         advice: 'Bxh7+ fedasının ardından Ng5+ ve Qh5 ile doğrudan şah mat ağı kurulmalıdır.'
       },

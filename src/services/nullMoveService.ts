@@ -1,5 +1,12 @@
 import { Chess, type Square } from 'chess.js';
 import { roleToTr } from '../utils/boardFeatureExtractor';
+import {
+  evaluateNullMoveThreat,
+  type ThreatVerdictInput,
+  type ThreatVerdictOutput,
+} from '../utils/threatEvaluator';
+
+export { evaluateNullMoveThreat, type ThreatVerdictInput, type ThreatVerdictOutput };
 
 export interface OpponentThreat {
   uci: string;
@@ -9,7 +16,13 @@ export interface OpponentThreat {
   captured?: string;
   isCheck: boolean;
   isSevereThreat: boolean;
+  isDefensiveEscape?: boolean;
+  /** The side that is about to move (being threatened) */
+  defenderColor: 'white' | 'black';
+  /** The side whose null-move threat was analyzed */
+  threatenerColor: 'white' | 'black';
   score?: number;
+  threatGainCp?: number;
   description: string;
   arrow: [string, string, string]; // [from, to, 'red']
 }
@@ -17,6 +30,8 @@ export interface OpponentThreat {
 interface PendingJob {
   reqId: number;
   flippedFen: string;
+  defenderColor: 'white' | 'black';
+  threatenerColor: 'white' | 'black';
   baselineOppCp?: number;
   timeoutMs: number;
   resolve: (threat: OpponentThreat | null) => void;
@@ -171,7 +186,6 @@ export class NullMoveThreatService {
         finishedJob.resolve(null);
       }
 
-      // Immediately start any queued search waiting for the previous one to stop
       this.dispatchNext();
     }
   }
@@ -187,31 +201,18 @@ export class NullMoveThreatService {
 
       const isCheck = c.inCheck();
       const captured = moveObj.captured;
-      const pieceName = roleToTr(moveObj.piece);
-      const threatGain =
-        job.baselineOppCp !== undefined
-          ? this.latestNullMoveCp - job.baselineOppCp
-          : this.latestNullMoveCp;
-
-      const isSevereThreat =
-        isCheck ||
-        this.latestNullMoveMate ||
-        Boolean(captured) ||
-        threatGain >= 110;
-
-      let description = '';
-      if (this.latestNullMoveMate) {
-        description = `Kritik Tehdit: Rakip ${moveObj.san} ile mat ağı kurmayı hedefliyor!`;
-      } else if (captured) {
-        const capturedName = roleToTr(captured);
-        description = `Rakip ${to} karesindeki ${capturedName} taşınızı (${moveObj.san}) ile almayı tehdit ediyor!`;
-      } else if (isCheck) {
-        description = `Rakip ${moveObj.san} ile şah çekerek doğrudan hücum inisiyatifi istiyor!`;
-      } else if (isSevereThreat) {
-        description = `Rakip ${moveObj.san} ile ciddi pozisyonel/taktik üstünlük kurmayı tehdit ediyor.`;
-      } else {
-        description = `Acil taktik tehdit yok; rakibin olası sıradaki fikri: ${moveObj.san} (${pieceName} ile ${to} karesine gelişim).`;
-      }
+      const verdict = evaluateNullMoveThreat({
+        san: moveObj.san,
+        from,
+        to,
+        piece: moveObj.piece,
+        captured: captured || undefined,
+        isCheck,
+        isMate: this.latestNullMoveMate,
+        latestNullMoveCp: this.latestNullMoveCp,
+        baselineOppCp: job.baselineOppCp,
+        threatenerColor: job.threatenerColor,
+      });
 
       return {
         uci,
@@ -220,9 +221,13 @@ export class NullMoveThreatService {
         to,
         captured: captured || undefined,
         isCheck,
-        isSevereThreat,
+        isSevereThreat: verdict.isSevereThreat,
+        isDefensiveEscape: verdict.isDefensiveEscape,
+        defenderColor: job.defenderColor,
+        threatenerColor: job.threatenerColor,
         score: this.latestNullMoveCp,
-        description,
+        threatGainCp: verdict.threatGainCp,
+        description: verdict.description,
         arrow: [from, to, 'red'],
       };
     } catch {
@@ -237,9 +242,12 @@ export class NullMoveThreatService {
   ): Promise<OpponentThreat | null> {
     const curReqId = ++this.requestId;
 
-    // 1. Direct check detection
+    // 1. Direct check detection (instant, requires no engine)
     try {
       const game = new Chess(currentFen);
+      const defenderColor: 'white' | 'black' = game.turn() === 'w' ? 'white' : 'black';
+      const threatenerColor: 'white' | 'black' = defenderColor === 'white' ? 'black' : 'white';
+
       if (game.inCheck()) {
         const turn = game.turn();
         const kingSq = this.findKingSquare(game, turn);
@@ -271,7 +279,9 @@ export class NullMoveThreatService {
           to: kingSq,
           isCheck: true,
           isSevereThreat: true,
-          description: `Şahınız doğrudan ${checkerSquare || 'rakip'}${roleText} tarafından tehdit altında! Şahı kaçmalı, araya taş koymalı veya tehdit eden taşı almalısınız.`,
+          defenderColor,
+          threatenerColor,
+          description: `Şah doğrudan ${checkerSquare || 'rakip'}${roleText} tarafından tehdit altında! Şahı kaçmalı, araya taş koymalı veya tehdit eden taşı almalısınız.`,
           arrow: [checkerSquare || kingSq, kingSq, 'red'],
         };
       }
@@ -285,6 +295,9 @@ export class NullMoveThreatService {
 
     const currentTurn = parts[1];
     const oppTurn = currentTurn === 'w' ? 'b' : 'w';
+    const defenderColor: 'white' | 'black' = currentTurn === 'w' ? 'white' : 'black';
+    const threatenerColor: 'white' | 'black' = oppTurn === 'w' ? 'white' : 'black';
+
     parts[1] = oppTurn;
     parts[3] = '-';
     parts[4] = '0';
@@ -312,6 +325,8 @@ export class NullMoveThreatService {
       this.queuedJob = {
         reqId: curReqId,
         flippedFen,
+        defenderColor,
+        threatenerColor,
         baselineOppCp,
         timeoutMs,
         resolve,

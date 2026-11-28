@@ -81,7 +81,7 @@ export const TRAPS_DATA: OpeningTrap[] = [
         8: '4... Bg4 - Siyah f3 atını beyaz vezire açmaza alır.',
         9: '5. h3 - Beyaz "Filini alacak mısın yoksa geri mi çekeceksin?" diye sorar.',
         10: '5... Bh5? - HATA! Siyah açmazı korumak ister ancak taktik motifi göremez.',
-        11: '6. Nxe5!! - DAHİ VEZİR FEDASI! Beyaz vezirini açıkta bırakarak f6 piyonunu atla alır!',
+        11: '6. Nxe5!! - DAHİ VEZİR FEDASI! Beyaz vezirini açıkta bırakarak e5 piyonunu atla alır!',
         12: '6... Bxd1? - Siyah açgözlülükle veziri alır ve mat tuzağına düşer.',
         13: '7. Bxf7+! - Fil f7 karesinden şah çeker, siyah şahın tek kaçış karesi e7 dir.',
         14: '7... Ke7',

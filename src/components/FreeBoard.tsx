@@ -30,7 +30,7 @@ import {
   Bot,
 } from 'lucide-react';
 
-type OpponentMode = '800' | '1200' | '1600' | '2200' | 'local';
+type OpponentMode = 'level1' | 'level2' | 'level3' | 'level4' | 'local';
 type TimeControl = 'unlimited' | '180' | '300' | '600';
 
 interface FreeMoveRecord {
@@ -47,10 +47,10 @@ interface FreeMoveRecord {
 }
 
 const OPPONENT_LABELS: Record<OpponentMode, { label: string; desc: string; depth: number }> = {
-  '800': { label: '800 ELO', desc: 'Başlangıç Bot', depth: 3 },
-  '1200': { label: '1200 ELO', desc: 'Kulüp Botu', depth: 5 },
-  '1600': { label: '1600 ELO', desc: 'Turnuva Botu', depth: 8 },
-  '2200': { label: '2200+ ELO', desc: 'Tam Güç Stockfish', depth: 12 },
+  level1: { label: 'Seviye 1', desc: 'Başlangıç (D3)', depth: 3 },
+  level2: { label: 'Seviye 2', desc: 'Kulüp (D5)', depth: 5 },
+  level3: { label: 'Seviye 3', desc: 'Turnuva (D8)', depth: 8 },
+  level4: { label: 'Seviye 4', desc: 'Tam Güç (D12)', depth: 12 },
   local: { label: '2 Kişilik', desc: 'Aynı Ekran', depth: 0 },
 };
 
@@ -73,7 +73,7 @@ export const FreeBoard: React.FC = () => {
   const [records, setRecords] = useState<FreeMoveRecord[]>([]);
 
   const [playerColor, setPlayerColor] = useState<Color>('white');
-  const [opponentMode, setOpponentMode] = useState<OpponentMode>('1200');
+  const [opponentMode, setOpponentMode] = useState<OpponentMode>('level2');
   const [timeControl, setTimeControl] = useState<TimeControl>('300');
   const [whiteTime, setWhiteTime] = useState<number>(300);
   const [blackTime, setBlackTime] = useState<number>(300);
@@ -232,7 +232,7 @@ export const FreeBoard: React.FC = () => {
       const alreadyHandled = botTurnHandledRef.current === fen;
       const cfg = OPPONENT_LABELS[opponentMode];
 
-      if ((opponentMode === '800' || opponentMode === '1200') && !alreadyHandled) {
+      if ((opponentMode === 'level1' || opponentMode === 'level2') && !alreadyHandled) {
         stockfishService.evaluatePositionMultiPV(
           fen,
           cfg.depth,
@@ -240,7 +240,7 @@ export const FreeBoard: React.FC = () => {
           (lines) => {
             if (botTurnHandledRef.current === fen || gameRef.current.fen() !== fen) return;
             botTurnHandledRef.current = fen;
-            const pool = opponentMode === '800' ? lines.slice(0, 3) : lines.slice(0, 2);
+            const pool = opponentMode === 'level1' ? lines.slice(0, 3) : lines.slice(0, 2);
             const picked =
               pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)]?.move : '';
             setTimeout(() => {
@@ -411,18 +411,30 @@ export const FreeBoard: React.FC = () => {
     });
   };
 
+  const canSaveBlunder = useMemo(() => {
+    if (!lastRecord) return false;
+    const candidate = lastRecord.preBestSan;
+    if (!candidate || candidate === '?') return false;
+    try {
+      const check = new Chess(lastRecord.beforeFen);
+      return Boolean(check.move(candidate));
+    } catch {
+      return false;
+    }
+  }, [lastRecord]);
+
   const handleSaveBlunder = () => {
-    if (!lastRecord) return;
+    if (!lastRecord || !canSaveBlunder || !lastRecord.preBestSan) return;
     const opening = findOpeningByMoves(historyMoves);
     blunderBookService.save({
       fen: lastRecord.beforeFen,
       historyMoves: historyMoves.slice(0, -1),
       playedSan: lastRecord.san,
-      bestMoveSan: lastRecord.preBestSan || hintMove?.san || engineEval?.bestMoveSan || '?',
+      bestMoveSan: lastRecord.preBestSan,
       openingName: opening?.name || 'Serbest Oyun',
       explanation:
         lastRecord.classification?.summary ||
-        `${lastRecord.san} hamlesi sonrası konum değerlendirmesi tekrar edilmek üzere kaydedildi.`,
+        `${lastRecord.san} hamlesi yerine ${lastRecord.preBestSan} önerilmişti.`,
     });
     setBlunderSaved(true);
     soundManager.playSuccess();
@@ -534,7 +546,7 @@ export const FreeBoard: React.FC = () => {
               )}
             </div>
 
-            {primaryAccuracy.totalRated > 0 && (
+            {primaryAccuracy.totalRated > 0 && primaryAccuracy.accuracyPercent !== null && (
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300 shrink-0">
                 <span>Doğruluk:</span>
                 <span className="font-mono text-xs font-black">%{primaryAccuracy.accuracyPercent}</span>
@@ -650,8 +662,11 @@ export const FreeBoard: React.FC = () => {
 
           <div className="space-y-2">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-              Rakip Gücü & Mod
+              Bot Seviyesi & Mod
             </span>
+            <p className="text-[11px] text-slate-500">
+              Bot seviyeleri Stockfish arama derinliğine (D3–D12) göre ayrılmıştır; resmi ELO kalibrasyonu değildir.
+            </p>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {(Object.keys(OPPONENT_LABELS) as OpponentMode[]).map((modeKey) => {
                 const active = opponentMode === modeKey;
@@ -711,7 +726,12 @@ export const FreeBoard: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSaveBlunder}
-                disabled={records.length === 0 || blunderSaved}
+                disabled={!canSaveBlunder || blunderSaved}
+                title={
+                  !canSaveBlunder && records.length > 0
+                    ? 'Bu hamle için doğrulanmış motor önerisi bulunmadığından kaydedilemez'
+                    : 'Son konumu Hata Defterine kaydet'
+                }
                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
                   blunderSaved
                     ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
@@ -747,15 +767,18 @@ export const FreeBoard: React.FC = () => {
                 {opponentMode === 'local' ? (
                   <>
                     <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-100">
-                      Beyaz %{whiteAccuracy.accuracyPercent}
+                      Beyaz {whiteAccuracy.accuracyPercent !== null ? `%${whiteAccuracy.accuracyPercent}` : '—'}
                     </span>
                     <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
-                      Siyah %{blackAccuracy.accuracyPercent}
+                      Siyah {blackAccuracy.accuracyPercent !== null ? `%${blackAccuracy.accuracyPercent}` : '—'}
                     </span>
                   </>
                 ) : (
                   <span className="text-emerald-300">
-                    Maç Doğruluğun: <span className="font-mono text-xs font-black">%{primaryAccuracy.accuracyPercent}</span>
+                    Maç Doğruluğun:{' '}
+                    <span className="font-mono text-xs font-black">
+                      {primaryAccuracy.accuracyPercent !== null ? `%${primaryAccuracy.accuracyPercent}` : '—'}
+                    </span>
                   </span>
                 )}
               </div>
