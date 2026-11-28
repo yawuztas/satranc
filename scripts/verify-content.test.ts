@@ -23,7 +23,16 @@ import {
   buildDiagnosisProfile,
 } from '../src/utils/gameDiagnosis.ts';
 import { buildDailyTrainingPlan } from '../src/utils/dailyPlan.ts';
-import { LocalUserRepository, type KeyValueStorage } from '../src/services/userRepository.ts';
+import {
+  LocalUserRepository,
+  type KeyValueStorage,
+  type RepositorySlice,
+} from '../src/services/userRepository.ts';
+import {
+  mergeUserDataSnapshots,
+  stripUndefinedDeep,
+  type UserDataSnapshot,
+} from '../src/utils/userDataMerge.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
 
@@ -775,4 +784,175 @@ test('LocalUserRepository.saveBlunder: idempotent for same gameId, increments re
   const fromLiveSession = repo.saveBlunder({ ...baseInput, source: 'free-board' }, tNewGame + 5000);
   assert.equal(fromLiveSession.occurrenceCount, 3);
   assert.deepEqual(fromLiveSession.sourceGameIds, ['pgn_game_1', 'pgn_game_2']);
+});
+
+test('LocalUserRepository: multi-user storage isolation, daily checklist, clearSnapshot, and mutation hooks', () => {
+  const map = new Map<string, string>();
+  const memStorage: KeyValueStorage = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+
+  const repo = new LocalUserRepository(memStorage);
+  const events: Array<{ slice: RepositorySlice; userId: string }> = [];
+  repo.setMutationHandler((slice, userId) => {
+    events.push({ slice, userId });
+  });
+
+  const t0 = 1_700_000_000_000;
+  // Guest saves data
+  repo.saveBlunder(
+    {
+      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+      historyMoves: ['e4', 'e5', 'Nf3', 'Nc6'],
+      playedSan: 'Bb5',
+      bestMoveSan: 'd4',
+      openingName: 'İspanyol Açılışı',
+      explanation: 'Test guest blunder',
+      gameId: 'guest_g1',
+    },
+    t0
+  );
+  repo.setDailyCompletedSteps('2026-11-28', ['step-1']);
+  assert.equal(repo.hasAnyData('local-guest'), true);
+
+  // Switch to user-a: should start isolated with 0 guest leakage until explicitly merged
+  repo.setActiveUser('user-a');
+  assert.equal(repo.getBlunders().length, 0);
+  assert.deepEqual(repo.getDailyCompletedSteps('2026-11-28'), []);
+
+  repo.toggleFavoriteOpeningId('italian_game');
+  assert.equal(repo.hasAnyData('user-a'), true);
+
+  // Switch to user-b: isolated from both user-a and local-guest
+  repo.setActiveUser('user-b');
+  assert.deepEqual(repo.getFavoriteOpeningIds(), []);
+
+  // Clear user-a on shared-PC sign out without disturbing local-guest
+  repo.clearSnapshot('user-a');
+  assert.equal(repo.hasAnyData('user-a'), false);
+  assert.equal(repo.hasAnyData('local-guest'), true);
+  assert.deepEqual(events, [
+    { slice: 'blunders', userId: 'local-guest' },
+    { slice: 'profile', userId: 'local-guest' },
+    { slice: 'profile', userId: 'user-a' },
+  ]);
+});
+
+test('mergeUserDataSnapshots & stripUndefinedDeep: deduplicates cleanly without inflating counts or losing SM-2 mastery', () => {
+  const t0 = 1_700_000_000_000;
+  const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+
+  const sanitized = stripUndefinedDeep({
+    zero: 0,
+    flag: false,
+    empty: null,
+    missing: undefined,
+    nested: [{ keep: 'ok', drop: undefined }],
+  });
+  assert.equal('missing' in sanitized, false);
+  assert.equal('drop' in sanitized.nested[0], false);
+  assert.equal(sanitized.zero, 0);
+  assert.equal(sanitized.flag, false);
+  assert.equal(sanitized.empty, null);
+
+  const cloud: UserDataSnapshot = {
+    blunders: [
+      {
+        id: 'b_cloud',
+        userId: 'uid_necdet',
+        fen,
+        historyMoves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
+        playedSan: 'Nd4',
+        bestMoveSan: 'Nf6',
+        cpLoss: 250,
+        openingName: 'İtalyan Açılışı',
+        explanation: 'Buluttaki kayıt',
+        category: 'hanging-piece',
+        source: 'pgn',
+        sourceGameIds: ['g1'],
+        occurrenceCount: 1,
+        createdAt: t0,
+        lastOccurredAt: t0,
+        streak: 3,
+        intervalDays: 12,
+        easeFactor: 2.6,
+        nextReviewAt: t0 + 12 * 86_400_000,
+        isMastered: true,
+        solveCount: 3,
+        failCount: 0,
+        lastPracticedAt: t0 + 5000,
+        lastSolveMs: 1200,
+      },
+    ],
+    games: [
+      {
+        id: 'g1',
+        userId: 'uid_necdet',
+        source: 'pgn',
+        playedAt: t0,
+        analyzedAt: t0 + 1000,
+        playerColor: 'black',
+        openingName: 'İtalyan Açılışı',
+        accuracyPercent: 78,
+        totalMoves: 20,
+        blunderCount: 1,
+        mistakeCount: 0,
+        categoryCounts: {
+          'hanging-piece': 1,
+          'missed-tactic': 0,
+          opening: 0,
+          'king-safety': 0,
+          endgame: 0,
+          positional: 0,
+        },
+      },
+    ],
+    favoriteOpeningIds: ['italian_game'],
+    dailyCompleted: { dateKey: '2026-11-28', stepIds: ['step-sm2'] },
+  };
+
+  // Guest/local copy had same game g1 blunder (unsolved locally) + one brand new game g2 blunder
+  const local: UserDataSnapshot = {
+    blunders: [
+      {
+        ...cloud.blunders[0],
+        id: 'b_local',
+        userId: 'local-guest',
+        sourceGameIds: ['g1'],
+        streak: 0,
+        intervalDays: 0,
+        nextReviewAt: t0,
+        isMastered: false,
+        solveCount: 0,
+        failCount: 0,
+        lastPracticedAt: undefined,
+        lastSolveMs: undefined,
+      },
+    ],
+    games: [
+      { ...cloud.games[0], userId: 'local-guest', analyzedAt: t0 + 500 },
+    ],
+    favoriteOpeningIds: ['sicilian_defense', 'italian_game'],
+    dailyCompleted: { dateKey: '2026-11-28', stepIds: ['step-weakness'] },
+  };
+
+  const merged = mergeUserDataSnapshots(cloud, local, 'uid_necdet');
+  assert.equal(merged.blunders.length, 1);
+  assert.equal(merged.blunders[0].occurrenceCount, 1);
+  assert.deepEqual(merged.blunders[0].sourceGameIds, ['g1']);
+  assert.equal(merged.blunders[0].isMastered, true);
+  assert.equal(merged.blunders[0].streak, 3);
+  assert.equal(merged.blunders[0].userId, 'uid_necdet');
+  assert.equal(merged.games.length, 1);
+  assert.deepEqual(merged.favoriteOpeningIds, ['italian_game', 'sicilian_defense']);
+  assert.deepEqual(merged.dailyCompleted, {
+    dateKey: '2026-11-28',
+    stepIds: ['step-sm2', 'step-weakness'],
+  });
 });

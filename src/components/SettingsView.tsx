@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { geminiCoachService } from '../services/geminiCoachService';
 import { soundManager } from '../utils/sound';
+import { useAuth } from '../contexts/AuthContext';
 import {
   Sparkles,
   Volume2,
@@ -11,9 +12,18 @@ import {
   CheckCircle2,
   ExternalLink,
   Settings as SettingsIcon,
+  Cloud,
+  RefreshCw,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  onOpenAuth?: () => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenAuth }) => {
+  const { user, isConfigured, syncStatus, syncError, syncNow, logout } = useAuth();
   // Gemini API Key State
   const [geminiKey, setGeminiKey] = useState<string>(() => geminiCoachService.getApiKey());
   const [showGeminiKey, setShowGeminiKey] = useState<boolean>(false);
@@ -71,6 +81,92 @@ export const SettingsView: React.FC = () => {
           <p className="text-xs text-slate-400">Yapay Zeka (Gemini), veri kaynakları ve tahta tercihleri</p>
         </div>
       </div>
+
+      {/* Account & Cloud Sync Section (Firebase Spark) */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-5 w-5 text-amber-400" />
+            <h2 className="text-base font-bold text-white">Hesap ve Bulut Senkronizasyonu</h2>
+          </div>
+          {user ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                syncStatus === 'synced'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : syncStatus === 'syncing'
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-rose-500/20 text-rose-300'
+              }`}
+            >
+              {syncStatus === 'synced'
+                ? 'Bulutla Eşitlendi'
+                : syncStatus === 'syncing'
+                  ? 'Senkronize Ediliyor...'
+                  : 'Senkronizasyon Hatası'}
+            </span>
+          ) : (
+            <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-bold text-slate-300">
+              Misafir Modu (Yerel)
+            </span>
+          )}
+        </div>
+
+        {user ? (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-300">
+              <strong className="text-white">{user.displayName || 'Kullanıcı'}</strong> (
+              <span className="text-slate-400">{user.email}</span>) hesabıyla bağlısın. Hata
+              defterin, PGN/Lichess analizlerin ve günlük ilerlemen yalnızca kendi hesabında
+              saklanır.
+            </p>
+            {syncError && (
+              <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                {syncError}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                disabled={syncStatus === 'syncing'}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-slate-100 transition disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                <span>Şimdi Senkronize Et</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 text-xs font-bold text-rose-200 transition"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Çıkış Yap</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Şu anda tüm hata kayıtların ve maç teşhislerin yalnızca bu tarayıcıda tutuluyor.
+              Ücretsiz hesapla giriş yaptığında verilerin telefon ve diğer cihazlarınla otomatik
+              eşitlenir.
+              {!isConfigured &&
+                ' (Bu kurulumda bulut anahtarları henüz tanımlanmadığı için misafir modu aktiftir.)'}
+            </p>
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-black text-amber-950 transition"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Giriş Yap / Kayıt Ol</span>
+              </button>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Gemini AI Key Section */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-xl">

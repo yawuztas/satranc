@@ -123,6 +123,8 @@ npm run lint     # Run oxlint checks
 
 > **Optional AI Coach:** Open **⚙️ Ayarlar** (or click `API Anahtarı` inside Live Coach) and paste a free [Google AI Studio](https://aistudio.google.com/) API key. Keys stay strictly in your browser's `localStorage`. Without a key, all chess engines, opening trees, gambit previews, move classifications, and tactical radars work completely offline.
 
+> **Optional Multi-User Cloud Sync (Firebase Spark Free Tier):** Without Firebase config, everything saves locally in guest mode. To enable personal accounts (Email/Password & Google Sign-In) with Firestore cross-device sync, create a free Firebase Spark project, enable Authentication (Email/Password + Google) & Firestore, publish [`firestore.rules`](./firestore.rules), copy [`.env.example`](./.env.example) to `.env.local`, and fill in your `VITE_FIREBASE_*` keys.
+
 ---
 
 ## 📁 Project Structure

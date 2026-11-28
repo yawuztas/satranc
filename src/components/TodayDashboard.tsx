@@ -25,21 +25,6 @@ interface TodayDashboardProps {
   onNavigate: (target: AppNavigationTarget) => void;
 }
 
-const DAILY_DONE_STORAGE_KEY = 'satranc_daily_completed_v1';
-
-function readCompletedSteps(dateKey: string): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(DAILY_DONE_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as { dateKey?: string; stepIds?: string[] };
-    if (parsed.dateKey !== dateKey || !Array.isArray(parsed.stepIds)) return [];
-    return parsed.stepIds.filter((s): s is string => typeof s === 'string');
-  } catch {
-    return [];
-  }
-}
-
 export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate }) => {
   const [games] = useState(() => userRepository.getAnalyzedGames());
   const [blunders] = useState(() => blunderBookService.getAll());
@@ -57,18 +42,11 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate }) =>
   );
 
   const [completedStepIds, setCompletedStepIds] = useState<string[]>(() =>
-    readCompletedSteps(plan.dateKey)
+    userRepository.getDailyCompletedSteps(plan.dateKey)
   );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        DAILY_DONE_STORAGE_KEY,
-        JSON.stringify({ dateKey: plan.dateKey, stepIds: completedStepIds })
-      );
-    } catch {
-      // ignore storage quota errors
-    }
+    userRepository.setDailyCompletedSteps(plan.dateKey, completedStepIds);
   }, [plan.dateKey, completedStepIds]);
 
   const toggleStepDone = (stepId: string) => {

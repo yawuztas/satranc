@@ -1,0 +1,121 @@
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { firebaseDb } from './firebaseConfig';
+import type {
+  AnalyzedGameSummary,
+  RepositorySlice,
+  UserBlunderRecord,
+} from './userRepository';
+import {
+  createEmptySnapshot,
+  stripUndefinedDeep,
+  type DailyCompletionRecord,
+  type UserDataSnapshot,
+} from '../utils/userDataMerge';
+
+export interface ProfileCloudMeta {
+  displayName?: string | null;
+  email?: string | null;
+}
+
+function stateDocRef(uid: string, slice: RepositorySlice) {
+  if (!firebaseDb) {
+    throw new Error('Firebase Firestore yapılandırılmamış.');
+  }
+  return doc(firebaseDb, 'users', uid, 'state', slice);
+}
+
+/**
+ * Loads the authenticated user's cloud snapshot using 3 fixed document reads
+ * (`blunders`, `games`, `profile`) so Firestore Spark quotas stay minimal.
+ */
+export async function loadCloudSnapshot(uid: string): Promise<UserDataSnapshot> {
+  if (!firebaseDb) return createEmptySnapshot();
+
+  const [blundersSnap, gamesSnap, profileSnap] = await Promise.all([
+    getDoc(stateDocRef(uid, 'blunders')),
+    getDoc(stateDocRef(uid, 'games')),
+    getDoc(stateDocRef(uid, 'profile')),
+  ]);
+
+  const blundersRaw = blundersSnap.exists() ? blundersSnap.data()?.items : [];
+  const gamesRaw = gamesSnap.exists() ? gamesSnap.data()?.items : [];
+  const profileData = profileSnap.exists() ? profileSnap.data() : undefined;
+
+  const blunders: UserBlunderRecord[] = Array.isArray(blundersRaw)
+    ? (blundersRaw as UserBlunderRecord[])
+    : [];
+  const games: AnalyzedGameSummary[] = Array.isArray(gamesRaw)
+    ? (gamesRaw as AnalyzedGameSummary[])
+    : [];
+  const favoriteOpeningIds: string[] = Array.isArray(profileData?.favoriteOpeningIds)
+    ? profileData.favoriteOpeningIds.filter((id: unknown): id is string => typeof id === 'string')
+    : [];
+
+  let dailyCompleted: DailyCompletionRecord | null = null;
+  if (
+    profileData?.dailyCompleted &&
+    typeof profileData.dailyCompleted.dateKey === 'string' &&
+    Array.isArray(profileData.dailyCompleted.stepIds)
+  ) {
+    dailyCompleted = {
+      dateKey: profileData.dailyCompleted.dateKey,
+      stepIds: profileData.dailyCompleted.stepIds.filter(
+        (s: unknown): s is string => typeof s === 'string'
+      ),
+    };
+  }
+
+  return {
+    blunders,
+    games,
+    favoriteOpeningIds,
+    dailyCompleted,
+  };
+}
+
+export async function saveCloudSlice(
+  uid: string,
+  slice: RepositorySlice,
+  snapshot: UserDataSnapshot,
+  profileMeta?: ProfileCloudMeta
+): Promise<void> {
+  if (!firebaseDb) return;
+
+  const updatedAt = Date.now();
+  let payload: Record<string, unknown>;
+
+  if (slice === 'blunders') {
+    payload = {
+      items: stripUndefinedDeep(snapshot.blunders.slice(0, 150)),
+      updatedAt,
+    };
+  } else if (slice === 'games') {
+    payload = {
+      items: stripUndefinedDeep(snapshot.games.slice(0, 50)),
+      updatedAt,
+    };
+  } else {
+    payload = {
+      favoriteOpeningIds: snapshot.favoriteOpeningIds,
+      dailyCompleted: stripUndefinedDeep(snapshot.dailyCompleted),
+      displayName: profileMeta?.displayName ?? null,
+      email: profileMeta?.email ?? null,
+      updatedAt,
+    };
+  }
+
+  await setDoc(stateDocRef(uid, slice), stripUndefinedDeep(payload), { merge: true });
+}
+
+export async function saveFullCloudSnapshot(
+  uid: string,
+  snapshot: UserDataSnapshot,
+  profileMeta?: ProfileCloudMeta
+): Promise<void> {
+  if (!firebaseDb) return;
+  await Promise.all([
+    saveCloudSlice(uid, 'blunders', snapshot, profileMeta),
+    saveCloudSlice(uid, 'games', snapshot, profileMeta),
+    saveCloudSlice(uid, 'profile', snapshot, profileMeta),
+  ]);
+}

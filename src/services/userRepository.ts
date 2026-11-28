@@ -8,6 +8,10 @@ import {
   type MistakeCategory,
   type SpacedRepetitionState,
 } from '../utils/spacedRepetition.ts';
+import type {
+  DailyCompletionRecord,
+  UserDataSnapshot,
+} from '../utils/userDataMerge.ts';
 
 export type BlunderSource = 'coach' | 'free-board' | 'pgn' | 'lichess';
 
@@ -63,12 +67,18 @@ export interface AnalyzedGameSummary {
   categoryCounts: Record<MistakeCategory, number>;
 }
 
+export type RepositorySlice = 'blunders' | 'games' | 'profile';
+export type RepositoryMutationHandler = (slice: RepositorySlice, userId: string) => void;
+
 /**
- * Storage-agnostic repository contract designed for drop-in Supabase (Auth + Postgres)
- * replacement later without changing UI components or training logic.
+ * Storage-agnostic repository contract designed for drop-in cloud sync (Firebase Auth + Firestore)
+ * without changing UI components or training logic.
  */
 export interface UserRepository {
   getActiveUserId(): string;
+  setActiveUser(userId: string): void;
+  setMutationHandler(handler: RepositoryMutationHandler | null): void;
+
   getBlunders(): UserBlunderRecord[];
   saveBlunder(input: SaveBlunderInput, now?: number): UserBlunderRecord;
   recordBlunderAttempt(
@@ -86,6 +96,14 @@ export interface UserRepository {
   getAnalyzedGames(): AnalyzedGameSummary[];
   saveAnalyzedGame(game: Omit<AnalyzedGameSummary, 'userId'>): AnalyzedGameSummary;
   clearAnalyzedGames(): void;
+
+  getDailyCompletedSteps(dateKey: string): string[];
+  setDailyCompletedSteps(dateKey: string, stepIds: string[]): void;
+
+  exportSnapshot(userId?: string): UserDataSnapshot;
+  replaceSnapshot(snapshot: UserDataSnapshot, userId?: string): void;
+  clearSnapshot(userId?: string): void;
+  hasAnyData(userId?: string): boolean;
 }
 
 export interface KeyValueStorage {
@@ -94,10 +112,25 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
-const DEFAULT_USER_ID = 'local-guest';
-const BLUNDERS_KEY = 'satranc_blunder_records';
-const FAVORITES_KEY = 'satranc_favorite_openings_v1';
-const GAMES_KEY = 'satranc_analyzed_games_v1';
+export const DEFAULT_GUEST_USER_ID = 'local-guest';
+const LEGACY_KEYS = {
+  blunders: 'satranc_blunder_records',
+  favorites: 'satranc_favorite_openings_v1',
+  games: 'satranc_analyzed_games_v1',
+  daily: 'satranc_daily_completed_v1',
+} as const;
+
+function getScopedKeys(userId: string) {
+  if (userId === DEFAULT_GUEST_USER_ID) {
+    return LEGACY_KEYS;
+  }
+  return {
+    blunders: `satranc_u_${userId}_blunders`,
+    favorites: `satranc_u_${userId}_favorites`,
+    games: `satranc_u_${userId}_games`,
+    daily: `satranc_u_${userId}_daily`,
+  };
+}
 
 function getBrowserStorage(): KeyValueStorage | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -172,14 +205,33 @@ function normalizeLegacyBlunder(raw: Record<string, unknown>, userId: string): U
 export class LocalUserRepository implements UserRepository {
   private storage: KeyValueStorage | null;
   private userId: string;
+  private mutationHandler: RepositoryMutationHandler | null = null;
 
-  constructor(storage?: KeyValueStorage | null, userId: string = DEFAULT_USER_ID) {
+  constructor(storage?: KeyValueStorage | null, userId: string = DEFAULT_GUEST_USER_ID) {
     this.storage = storage === undefined ? getBrowserStorage() : storage;
     this.userId = userId;
   }
 
   getActiveUserId(): string {
     return this.userId;
+  }
+
+  setActiveUser(userId: string): void {
+    this.userId = userId.trim() || DEFAULT_GUEST_USER_ID;
+  }
+
+  setMutationHandler(handler: RepositoryMutationHandler | null): void {
+    this.mutationHandler = handler;
+  }
+
+  private notifyMutation(slice: RepositorySlice, targetUserId: string = this.userId): void {
+    if (this.mutationHandler && targetUserId === this.userId) {
+      this.mutationHandler(slice, targetUserId);
+    }
+  }
+
+  private keys(userId: string = this.userId) {
+    return getScopedKeys(userId);
   }
 
   private readJson<T>(key: string, fallback: T): T {
@@ -201,18 +253,23 @@ export class LocalUserRepository implements UserRepository {
     }
   }
 
-  getBlunders(): UserBlunderRecord[] {
-    const rawList = this.readJson<unknown[]>(BLUNDERS_KEY, []);
+  private readBlundersForUser(targetUserId: string): UserBlunderRecord[] {
+    const rawList = this.readJson<unknown[]>(this.keys(targetUserId).blunders, []);
     if (!Array.isArray(rawList)) return [];
     const normalized = rawList
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-      .map((item) => normalizeLegacyBlunder(item, this.userId))
+      .map((item) => normalizeLegacyBlunder(item, targetUserId))
       .filter((b) => Boolean(b.fen && b.bestMoveSan && b.bestMoveSan !== '?'));
     return sortByReviewPriority(normalized);
   }
 
+  getBlunders(): UserBlunderRecord[] {
+    return this.readBlundersForUser(this.userId);
+  }
+
   saveBlunder(input: SaveBlunderInput, now: number = Date.now()): UserBlunderRecord {
     const list = this.getBlunders();
+    const blundersKey = this.keys().blunders;
     const gameId = input.gameId?.trim() || undefined;
     const existing = list.find(
       (b) => b.fen === input.fen && b.playedSan === input.playedSan
@@ -226,7 +283,7 @@ export class LocalUserRepository implements UserRepository {
 
       if (gameId && existing.sourceGameIds.includes(gameId)) {
         // Idempotent re-analysis of the same game: do not inflate recurrence or reschedule SM-2.
-        this.writeJson(BLUNDERS_KEY, list);
+        this.writeJson(blundersKey, list);
         return existing;
       }
 
@@ -239,7 +296,8 @@ export class LocalUserRepository implements UserRepository {
       if (gameId && !existing.sourceGameIds.includes(gameId)) {
         existing.sourceGameIds = [...existing.sourceGameIds, gameId];
       }
-      this.writeJson(BLUNDERS_KEY, list);
+      this.writeJson(blundersKey, list);
+      this.notifyMutation('blunders');
       return existing;
     }
 
@@ -271,7 +329,8 @@ export class LocalUserRepository implements UserRepository {
     };
 
     const nextList = [newRecord, ...list].slice(0, 150);
-    this.writeJson(BLUNDERS_KEY, nextList);
+    this.writeJson(blundersKey, nextList);
+    this.notifyMutation('blunders');
     return newRecord;
   }
 
@@ -291,24 +350,31 @@ export class LocalUserRepository implements UserRepository {
       ...updatedState,
     };
     list[idx] = updated;
-    this.writeJson(BLUNDERS_KEY, list);
+    this.writeJson(this.keys().blunders, list);
+    this.notifyMutation('blunders');
     return updated;
   }
 
   deleteBlunder(id: string): void {
     const nextList = this.getBlunders().filter((b) => b.id !== id);
-    this.writeJson(BLUNDERS_KEY, nextList);
+    this.writeJson(this.keys().blunders, nextList);
+    this.notifyMutation('blunders');
   }
 
   clearBlunders(): void {
-    this.storage?.removeItem(BLUNDERS_KEY);
+    this.storage?.removeItem(this.keys().blunders);
+    this.notifyMutation('blunders');
   }
 
-  getFavoriteOpeningIds(): string[] {
-    const parsed = this.readJson<unknown[]>(FAVORITES_KEY, []);
+  private readFavoritesForUser(targetUserId: string): string[] {
+    const parsed = this.readJson<unknown[]>(this.keys(targetUserId).favorites, []);
     return Array.isArray(parsed)
       ? parsed.filter((x): x is string => typeof x === 'string')
       : [];
+  }
+
+  getFavoriteOpeningIds(): string[] {
+    return this.readFavoritesForUser(this.userId);
   }
 
   toggleFavoriteOpeningId(openingId: string): string[] {
@@ -317,13 +383,18 @@ export class LocalUserRepository implements UserRepository {
     const next = exists
       ? current.filter((id) => id !== openingId)
       : [openingId, ...current];
-    this.writeJson(FAVORITES_KEY, next);
+    this.writeJson(this.keys().favorites, next);
+    this.notifyMutation('profile');
     return next;
   }
 
-  getAnalyzedGames(): AnalyzedGameSummary[] {
-    const raw = this.readJson<AnalyzedGameSummary[]>(GAMES_KEY, []);
+  private readGamesForUser(targetUserId: string): AnalyzedGameSummary[] {
+    const raw = this.readJson<AnalyzedGameSummary[]>(this.keys(targetUserId).games, []);
     return Array.isArray(raw) ? raw.sort((a, b) => b.playedAt - a.playedAt) : [];
+  }
+
+  getAnalyzedGames(): AnalyzedGameSummary[] {
+    return this.readGamesForUser(this.userId);
   }
 
   saveAnalyzedGame(game: Omit<AnalyzedGameSummary, 'userId'>): AnalyzedGameSummary {
@@ -337,12 +408,90 @@ export class LocalUserRepository implements UserRepository {
     } else {
       list.unshift(full);
     }
-    this.writeJson(GAMES_KEY, list.slice(0, 50));
+    this.writeJson(this.keys().games, list.slice(0, 50));
+    this.notifyMutation('games');
     return full;
   }
 
   clearAnalyzedGames(): void {
-    this.storage?.removeItem(GAMES_KEY);
+    this.storage?.removeItem(this.keys().games);
+    this.notifyMutation('games');
+  }
+
+  private readDailyRecordForUser(targetUserId: string): DailyCompletionRecord | null {
+    const raw = this.readJson<{ dateKey?: unknown; stepIds?: unknown } | null>(
+      this.keys(targetUserId).daily,
+      null
+    );
+    if (!raw || typeof raw.dateKey !== 'string' || !Array.isArray(raw.stepIds)) {
+      return null;
+    }
+    return {
+      dateKey: raw.dateKey,
+      stepIds: raw.stepIds.filter((s): s is string => typeof s === 'string'),
+    };
+  }
+
+  getDailyCompletedSteps(dateKey: string): string[] {
+    const rec = this.readDailyRecordForUser(this.userId);
+    if (!rec || rec.dateKey !== dateKey) return [];
+    return rec.stepIds;
+  }
+
+  setDailyCompletedSteps(dateKey: string, stepIds: string[]): void {
+    const deduped = Array.from(new Set(stepIds.filter((s) => typeof s === 'string')));
+    const prev = this.readDailyRecordForUser(this.userId);
+    const unchanged =
+      prev &&
+      prev.dateKey === dateKey &&
+      prev.stepIds.length === deduped.length &&
+      prev.stepIds.every((v, idx) => v === deduped[idx]);
+    if (unchanged) return;
+
+    this.writeJson<DailyCompletionRecord>(this.keys().daily, {
+      dateKey,
+      stepIds: deduped,
+    });
+    this.notifyMutation('profile');
+  }
+
+  exportSnapshot(userId: string = this.userId): UserDataSnapshot {
+    return {
+      blunders: this.readBlundersForUser(userId),
+      games: this.readGamesForUser(userId),
+      favoriteOpeningIds: this.readFavoritesForUser(userId),
+      dailyCompleted: this.readDailyRecordForUser(userId),
+    };
+  }
+
+  replaceSnapshot(snapshot: UserDataSnapshot, userId: string = this.userId): void {
+    const keys = this.keys(userId);
+    this.writeJson(keys.blunders, snapshot.blunders.slice(0, 150));
+    this.writeJson(keys.games, snapshot.games.slice(0, 50));
+    this.writeJson(keys.favorites, snapshot.favoriteOpeningIds);
+    if (snapshot.dailyCompleted) {
+      this.writeJson(keys.daily, snapshot.dailyCompleted);
+    } else {
+      this.storage?.removeItem(keys.daily);
+    }
+  }
+
+  clearSnapshot(userId: string = this.userId): void {
+    const keys = this.keys(userId);
+    this.storage?.removeItem(keys.blunders);
+    this.storage?.removeItem(keys.games);
+    this.storage?.removeItem(keys.favorites);
+    this.storage?.removeItem(keys.daily);
+  }
+
+  hasAnyData(userId: string = this.userId): boolean {
+    const snap = this.exportSnapshot(userId);
+    return (
+      snap.blunders.length > 0 ||
+      snap.games.length > 0 ||
+      snap.favoriteOpeningIds.length > 0 ||
+      Boolean(snap.dailyCompleted && snap.dailyCompleted.stepIds.length > 0)
+    );
   }
 
   getDueBlunders(now: number = Date.now()): UserBlunderRecord[] {

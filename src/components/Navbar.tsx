@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { soundManager } from '../utils/sound';
+import { useAuth } from '../contexts/AuthContext';
 import {
   Skull,
   Volume2,
@@ -12,6 +13,8 @@ import {
   Swords,
   BookOpen,
   CalendarCheck,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 
 export type TabType = 'today' | 'coach' | 'free' | 'academy' | 'puzzles' | 'settings';
@@ -19,11 +22,24 @@ export type TabType = 'today' | 'coach' | 'free' | 'academy' | 'puzzles' | 'sett
 interface NavbarProps {
   currentTab: TabType;
   onTabChange: (tab: TabType) => void;
+  onOpenAuth: () => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
+export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange, onOpenAuth }) => {
+  const { user, syncStatus, logout } = useAuth();
   const [soundOn, setSoundOn] = useState<boolean>(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  const displayLabel = user?.displayName?.trim() || user?.email?.split('@')[0] || 'Hesap';
+  const avatarInitial = displayLabel.charAt(0).toUpperCase();
+  const syncDotClass =
+    syncStatus === 'synced'
+      ? 'bg-emerald-400'
+      : syncStatus === 'syncing'
+        ? 'bg-amber-400 animate-pulse'
+        : syncStatus === 'error'
+          ? 'bg-rose-400'
+          : 'bg-slate-500';
 
   const toggleSound = () => {
     const nextState = !soundOn;
@@ -85,8 +101,47 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
           })}
         </nav>
 
-        {/* Right Actions: Sound Toggle & Mobile/Tablet Menu */}
+        {/* Right Actions: Auth Trigger, Sound Toggle & Mobile/Tablet Menu */}
         <div className="flex items-center gap-2 shrink-0">
+          {user ? (
+            <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 pl-2 pr-1.5 py-1">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500/20 text-[11px] font-black text-amber-300">
+                {avatarInitial}
+              </span>
+              <span className="max-w-[92px] truncate text-xs font-bold text-slate-100">
+                {displayLabel}
+              </span>
+              <span
+                className={`h-2 w-2 rounded-full ${syncDotClass}`}
+                title={
+                  syncStatus === 'synced'
+                    ? 'Buluta senkronize edildi'
+                    : syncStatus === 'syncing'
+                      ? 'Senkronize ediliyor'
+                      : 'Senkronizasyon hatası'
+                }
+              />
+              <button
+                type="button"
+                onClick={() => void logout()}
+                aria-label="Çıkış Yap"
+                title="Çıkış Yap"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-700 hover:text-rose-300 transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1.5 text-xs font-bold text-amber-200 transition whitespace-nowrap"
+            >
+              <LogIn className="w-3.5 h-3.5 text-amber-300" />
+              <span>Giriş Yap</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={toggleSound}
@@ -142,6 +197,45 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
               </button>
             );
           })}
+
+          <div className="pt-2 mt-2 border-t border-slate-800">
+            {user ? (
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-950/70 border border-slate-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-xs font-black text-amber-300">
+                    {avatarInitial}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{displayLabel}</div>
+                    <div className="text-[10px] text-slate-400 truncate">{user.email}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void logout();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-200"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Çıkış</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenAuth();
+                }}
+                className="w-full flex items-center justify-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 px-3.5 py-2.5 text-xs font-black text-amber-950 transition"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Giriş Yap / Ücretsiz Kayıt Ol</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </header>
