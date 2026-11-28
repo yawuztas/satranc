@@ -7,7 +7,7 @@ import {
   isDueForReview,
   type MistakeCategory,
   type SpacedRepetitionState,
-} from '../utils/spacedRepetition';
+} from '../utils/spacedRepetition.ts';
 
 export type BlunderSource = 'coach' | 'free-board' | 'pgn' | 'lichess';
 
@@ -23,6 +23,8 @@ export interface UserBlunderRecord extends SpacedRepetitionState {
   explanation: string;
   category: MistakeCategory;
   source: BlunderSource;
+  /** Distinct analyzed game IDs that triggered this mistake record (idempotent re-analysis guard) */
+  sourceGameIds: string[];
   /** Number of times this exact mistake recurred across sessions/games */
   occurrenceCount: number;
   createdAt: number;
@@ -39,6 +41,7 @@ export interface SaveBlunderInput {
   explanation: string;
   category?: MistakeCategory;
   source?: BlunderSource;
+  gameId?: string;
 }
 
 export interface AnalyzedGameSummary {
@@ -127,6 +130,16 @@ function normalizeLegacyBlunder(raw: Record<string, unknown>, userId: string): U
           cpLoss: typeof raw.cpLoss === 'number' ? raw.cpLoss : 200,
         });
 
+  const sourceGameIds = Array.isArray(raw.sourceGameIds)
+    ? Array.from(
+        new Set(
+          raw.sourceGameIds.filter(
+            (id): id is string => typeof id === 'string' && id.trim().length > 0
+          )
+        )
+      )
+    : [];
+
   return {
     id: typeof raw.id === 'string' ? raw.id : `blunder_${createdAt}_${Math.random().toString(36).slice(2, 6)}`,
     userId: typeof raw.userId === 'string' ? raw.userId : userId,
@@ -145,6 +158,7 @@ function normalizeLegacyBlunder(raw: Record<string, unknown>, userId: string): U
       raw.source === 'lichess'
         ? raw.source
         : 'free-board',
+    sourceGameIds,
     occurrenceCount:
       typeof raw.occurrenceCount === 'number' && raw.occurrenceCount >= 1
         ? raw.occurrenceCount
@@ -199,19 +213,32 @@ export class LocalUserRepository implements UserRepository {
 
   saveBlunder(input: SaveBlunderInput, now: number = Date.now()): UserBlunderRecord {
     const list = this.getBlunders();
+    const gameId = input.gameId?.trim() || undefined;
     const existing = list.find(
       (b) => b.fen === input.fen && b.playedSan === input.playedSan
     );
 
     if (existing) {
-      // Same blunder recurred! Increment recurrence count and bring back for immediate review.
+      if (input.explanation) existing.explanation = input.explanation;
+      if (input.cpLoss !== undefined) existing.cpLoss = input.cpLoss;
+      if (input.bestMoveSan) existing.bestMoveSan = input.bestMoveSan;
+      if (input.category) existing.category = input.category;
+
+      if (gameId && existing.sourceGameIds.includes(gameId)) {
+        // Idempotent re-analysis of the same game: do not inflate recurrence or reschedule SM-2.
+        this.writeJson(BLUNDERS_KEY, list);
+        return existing;
+      }
+
+      // Same blunder recurred in a new game or live session!
       existing.occurrenceCount += 1;
       existing.lastOccurredAt = now;
       existing.nextReviewAt = Math.min(existing.nextReviewAt, now);
       existing.isMastered = false;
       existing.streak = 0;
-      if (input.explanation) existing.explanation = input.explanation;
-      if (input.cpLoss !== undefined) existing.cpLoss = input.cpLoss;
+      if (gameId && !existing.sourceGameIds.includes(gameId)) {
+        existing.sourceGameIds = [...existing.sourceGameIds, gameId];
+      }
       this.writeJson(BLUNDERS_KEY, list);
       return existing;
     }
@@ -236,6 +263,7 @@ export class LocalUserRepository implements UserRepository {
       explanation: input.explanation,
       category,
       source: input.source ?? 'free-board',
+      sourceGameIds: gameId ? [gameId] : [],
       occurrenceCount: 1,
       createdAt: now,
       lastOccurredAt: now,

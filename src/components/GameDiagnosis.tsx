@@ -203,7 +203,6 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
       const res = await analyzeParsedGames(parsed, {
         source: 'pgn',
         fallbackColor: pgnColor,
-        forceReanalyze: parsed.length === 1,
         onProgress: setProgress,
         signal: controller.signal,
       });
@@ -211,6 +210,17 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
       refreshData();
       if (res.cancelled) {
         setStatusBanner('Analiz durduruldu.');
+      } else if (res.skippedCachedCount > 0 && res.skippedCachedCount === res.analyzedGames.length) {
+        setStatusBanner(
+          res.analyzedGames.length === 1
+            ? 'Bu PGN maçı daha önce analiz edildi (önbellekten yüklendi); hata tekrar sayısı değiştirilmedi.'
+            : `${res.analyzedGames.length} PGN maçının tamamı önbellekten yüklendi; hata tekrar sayısı değiştirilmedi.`
+        );
+      } else if (res.skippedCachedCount > 0) {
+        const freshCount = res.analyzedGames.length - res.skippedCachedCount;
+        setStatusBanner(
+          `${freshCount} yeni PGN maçı analiz edildi (${res.skippedCachedCount} önbellekten); ${res.savedBlunders.length} kritik hata SM-2 Hata Defterine aktarıldı.`
+        );
       } else {
         setStatusBanner(
           `${res.analyzedGames.length} PGN maçı analiz edildi; ${res.savedBlunders.length} kritik hata SM-2 Hata Defterine aktarıldı.`

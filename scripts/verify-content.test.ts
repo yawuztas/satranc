@@ -23,6 +23,7 @@ import {
   buildDiagnosisProfile,
 } from '../src/utils/gameDiagnosis.ts';
 import { buildDailyTrainingPlan } from '../src/utils/dailyPlan.ts';
+import { LocalUserRepository, type KeyValueStorage } from '../src/services/userRepository.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
 
@@ -697,4 +698,81 @@ test('buildDailyTrainingPlan: generates 10-min starter plan on cold start and pe
   assert.equal(personalized.steps[1].targetTab, 'academy');
   assert.equal(personalized.steps[1].targetSubTab, 'endgame');
   assert.equal(personalized.steps[2].targetTab, 'free');
+});
+
+test('LocalUserRepository.saveBlunder: idempotent for same gameId, increments recurrence across distinct games', () => {
+  const map = new Map<string, string>();
+  const memStorage: KeyValueStorage = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+
+  const repo = new LocalUserRepository(memStorage, 'necdet');
+  const t0 = 1_700_000_000_000;
+  const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const baseInput = {
+    fen,
+    historyMoves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
+    playedSan: 'Nd4',
+    bestMoveSan: 'Nf6',
+    cpLoss: 260,
+    openingName: 'İtalyan Açılışı',
+    explanation: 'Piyonu korumasız bıraktı.',
+    source: 'pgn' as const,
+  };
+
+  // 1. First save from pgn_game_1
+  const created = repo.saveBlunder({ ...baseInput, gameId: 'pgn_game_1' }, t0);
+  assert.equal(created.occurrenceCount, 1);
+  assert.deepEqual(created.sourceGameIds, ['pgn_game_1']);
+
+  // Solve once (not yet mastered) and verify re-saving from same pgn_game_1 does not reset streak or increment count
+  const afterOneSolve = repo.recordBlunderAttempt(created.id, true, 1500, t0 + 1000);
+  assert.ok(afterOneSolve);
+  assert.equal(afterOneSolve.streak, 1);
+  assert.equal(afterOneSolve.isMastered, false);
+
+  const reanalyzedEarly = repo.saveBlunder(
+    { ...baseInput, gameId: 'pgn_game_1', explanation: 'Güncel açıklama' },
+    t0 + 2000
+  );
+  assert.equal(reanalyzedEarly.occurrenceCount, 1);
+  assert.deepEqual(reanalyzedEarly.sourceGameIds, ['pgn_game_1']);
+  assert.equal(reanalyzedEarly.streak, 1);
+  assert.equal(reanalyzedEarly.lastOccurredAt, t0);
+  assert.equal(reanalyzedEarly.nextReviewAt, afterOneSolve.nextReviewAt);
+  assert.equal(reanalyzedEarly.explanation, 'Güncel açıklama');
+
+  // Solve twice more -> mastered (streak === 3), then re-save from same pgn_game_1 -> still mastered & count === 1
+  const s2 = repo.recordBlunderAttempt(created.id, true, 1200, t0 + 10_000);
+  const s3 = repo.recordBlunderAttempt(created.id, true, 1100, t0 + 20_000);
+  assert.ok(s2 && s3);
+  assert.equal(s3.isMastered, true);
+  assert.equal(s3.streak, 3);
+
+  const reanalyzedMastered = repo.saveBlunder({ ...baseInput, gameId: 'pgn_game_1' }, t0 + 30_000);
+  assert.equal(reanalyzedMastered.occurrenceCount, 1);
+  assert.equal(reanalyzedMastered.isMastered, true);
+  assert.equal(reanalyzedMastered.streak, 3);
+  assert.equal(reanalyzedMastered.nextReviewAt, s3.nextReviewAt);
+
+  // 2. Saving same mistake from a DIFFERENT game increments recurrence & pulls SM-2 review back
+  const tNewGame = t0 + 50_000;
+  const fromSecondGame = repo.saveBlunder({ ...baseInput, gameId: 'pgn_game_2' }, tNewGame);
+  assert.equal(fromSecondGame.occurrenceCount, 2);
+  assert.deepEqual(fromSecondGame.sourceGameIds, ['pgn_game_1', 'pgn_game_2']);
+  assert.equal(fromSecondGame.isMastered, false);
+  assert.equal(fromSecondGame.streak, 0);
+  assert.equal(fromSecondGame.lastOccurredAt, tNewGame);
+  assert.ok(fromSecondGame.nextReviewAt <= tNewGame);
+
+  // 3. Saving without gameId (e.g. live board/coach session) increments occurrenceCount normally
+  const fromLiveSession = repo.saveBlunder({ ...baseInput, source: 'free-board' }, tNewGame + 5000);
+  assert.equal(fromLiveSession.occurrenceCount, 3);
+  assert.deepEqual(fromLiveSession.sourceGameIds, ['pgn_game_1', 'pgn_game_2']);
 });

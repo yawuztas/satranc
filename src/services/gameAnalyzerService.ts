@@ -361,18 +361,18 @@ export async function analyzeParsedGames(
       }
 
       const game = games[gIdx];
+      const playerColor = resolvePlayerColor(game, options.username, options.fallbackColor ?? 'white');
       const cached = existingGames.find(
         (eg) =>
           eg.id === game.id ||
           (game.externalGameId && eg.externalGameId === game.externalGameId)
       );
-      if (cached && !options.forceReanalyze) {
+      if (cached && !options.forceReanalyze && cached.playerColor === playerColor) {
         analyzedGames.push(cached);
         skippedCachedCount += 1;
         continue;
       }
 
-      const playerColor = resolvePlayerColor(game, options.username, options.fallbackColor ?? 'white');
       const opponentName = playerColor === 'white' ? game.black : game.white;
       const allSans = game.moves.map((m) => m.san);
       const detectedOpening = findOpeningByMoves(allSans);
@@ -576,6 +576,7 @@ export async function analyzeParsedGames(
           explanation: m.summary,
           category: m.category,
           source: options.source,
+          gameId: game.externalGameId || game.id,
         });
         savedBlunders.push(saved);
       }
