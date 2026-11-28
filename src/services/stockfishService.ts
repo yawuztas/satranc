@@ -32,8 +32,10 @@ export class StockfishService {
   private isEvaluating: boolean = false;
   private currentFen: string = '';
   private onEvalCallback: ((evaluation: EngineEvaluation) => void) | null = null;
+  private onFinalEvalCallback: ((evaluation: EngineEvaluation | null) => void) | null = null;
   private onBotMoveCallback: ((bestMove: string) => void) | null = null;
   private onMultiPVCallback: ((lines: MultiPVLine[]) => void) | null = null;
+  private readyWaiters: Array<(ready: boolean) => void> = [];
   private multiPVLines: MultiPVLine[] = [];
   private rank1Eval: EngineEvaluation | null = null;
   private requestId = 0;
@@ -72,8 +74,11 @@ export class StockfishService {
             setupWorker('/stockfish/stockfish.js');
           } else {
             this.worker = null;
+            this.isReady = false;
+            this.flushReadyWaiters(false);
             this.requestId++;
             this.onEvalCallback = null;
+            this.resolveFinalEval(null);
             this.onBotMoveCallback = null;
             this.onMultiPVCallback = null;
           }
@@ -92,12 +97,46 @@ export class StockfishService {
       }
     };
 
-    // Prefer fast WebAssembly Stockfish, fallback to asm.js
     const hasWasm = typeof WebAssembly === 'object';
     const initialPath = hasWasm ? '/stockfish/stockfish.wasm.js' : '/stockfish/stockfish.js';
     if (!setupWorker(initialPath) && hasWasm) {
-      setupWorker('/stockfish/stockfish.js');
+      if (!setupWorker('/stockfish/stockfish.js')) {
+        this.flushReadyWaiters(false);
+      }
     }
+  }
+
+  private flushReadyWaiters(ready: boolean) {
+    if (this.readyWaiters.length === 0) return;
+    const waiters = this.readyWaiters;
+    this.readyWaiters = [];
+    for (const resolve of waiters) {
+      resolve(ready);
+    }
+  }
+
+  private resolveFinalEval(evaluation: EngineEvaluation | null) {
+    const cb = this.onFinalEvalCallback;
+    this.onFinalEvalCallback = null;
+    if (cb) {
+      cb(evaluation);
+    }
+  }
+
+  public waitUntilReady(timeoutMs: number = 4000): Promise<boolean> {
+    if (this.isReady && this.worker) return Promise.resolve(true);
+    if (!this.worker) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ready: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(ready);
+      };
+      const timer = window.setTimeout(() => done(this.isReady && Boolean(this.worker)), timeoutMs);
+      this.readyWaiters.push(done);
+    });
   }
 
   private sendCommand(cmd: string) {
@@ -109,6 +148,7 @@ export class StockfishService {
   private handleEngineOutput(line: string) {
     if (line === 'readyok') {
       this.isReady = true;
+      this.flushReadyWaiters(true);
       if (this.pendingSearch && this.pendingSearch.generation === this.searchGeneration) {
         const pending = this.pendingSearch;
         this.pendingSearch = null;
@@ -242,6 +282,20 @@ export class StockfishService {
         if (this.onEvalCallback && this.callbackRequestId === this.requestId && this.callbackFen === this.currentFen) {
           this.onEvalCallback({ ...this.rank1Eval });
         }
+      } else if (!this.rank1Eval) {
+        this.rank1Eval = {
+          fen: this.currentFen,
+          score: 0,
+          isMate: false,
+          depth: 1,
+          multiPV: [...this.multiPVLines],
+        };
+      }
+
+      if (this.callbackRequestId === this.requestId && this.callbackFen === this.currentFen && this.rank1Eval) {
+        this.resolveFinalEval({ ...this.rank1Eval });
+      } else {
+        this.resolveFinalEval(null);
       }
 
       if (this.onMultiPVCallback && this.callbackRequestId === this.requestId && this.callbackFen === this.currentFen && this.multiPVLines.length > 0) {
@@ -257,6 +311,7 @@ export class StockfishService {
   }
 
   public evaluatePosition(fen: string, depth: number = 12, onEval?: (evaluation: EngineEvaluation) => void) {
+    this.resolveFinalEval(null);
     const requestId = ++this.requestId;
     this.currentFen = fen;
     this.callbackFen = fen;
@@ -283,12 +338,68 @@ export class StockfishService {
     return () => this.cancelRequest(requestId);
   }
 
+  /**
+   * Awaits a single complete Stockfish search (`bestmove`) for batch diagnosis.
+   * Returns `null` if cancelled or if the worker is unavailable.
+   */
+  public evaluatePositionOnce(
+    fen: string,
+    depth: number = 10,
+    signal?: AbortSignal,
+    timeoutMs: number = 6000
+  ): Promise<EngineEvaluation | null> {
+    if (signal?.aborted || !this.worker) {
+      return Promise.resolve(null);
+    }
+
+    this.resolveFinalEval(null);
+    const requestId = ++this.requestId;
+    this.currentFen = fen;
+    this.callbackFen = fen;
+    this.callbackRequestId = requestId;
+    this.multiPVLines = [];
+    this.rank1Eval = null;
+    this.onEvalCallback = null;
+    this.resolveFinalEval(null);
+    this.onBotMoveCallback = null;
+    this.onMultiPVCallback = null;
+
+    return new Promise<EngineEvaluation | null>((resolve) => {
+      let settled = false;
+
+      const finish = (ev: EngineEvaluation | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve(ev);
+      };
+
+      const onAbort = () => {
+        this.cancelRequest(requestId);
+        finish(null);
+      };
+
+      const timer = window.setTimeout(() => {
+        const partial =
+          requestId === this.requestId && this.rank1Eval ? { ...this.rank1Eval } : null;
+        this.cancelRequest(requestId);
+        finish(partial);
+      }, timeoutMs);
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.onFinalEvalCallback = finish;
+      this.queueSearch(fen, depth, 1);
+    });
+  }
+
   public evaluatePositionMultiPV(
     fen: string, 
     depth: number = 12, 
     onEval?: (evaluation: EngineEvaluation) => void,
     onMultiPV?: (lines: MultiPVLine[]) => void
   ): void {
+    this.resolveFinalEval(null);
     const requestId = ++this.requestId;
     this.currentFen = fen;
     this.callbackFen = fen;
@@ -314,6 +425,7 @@ export class StockfishService {
   }
 
   public requestBotMove(fen: string, depth: number = 10, callback: (bestMove: string) => void) {
+    this.resolveFinalEval(null);
     const requestId = ++this.requestId;
     this.currentFen = fen;
     this.callbackFen = fen;
@@ -347,6 +459,7 @@ export class StockfishService {
     this.activeSearchGeneration = 0;
     this.pendingSearch = null;
     this.onEvalCallback = null;
+    this.resolveFinalEval(null);
     this.onBotMoveCallback = null;
     this.onMultiPVCallback = null;
     this.multiPVLines = [];

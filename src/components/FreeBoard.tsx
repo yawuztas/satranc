@@ -316,7 +316,8 @@ export const FreeBoard: React.FC = () => {
       if (
         rec.classification &&
         rec.classification.quality === updatedCls.quality &&
-        rec.classification.cpLoss === updatedCls.cpLoss
+        rec.classification.cpLoss === updatedCls.cpLoss &&
+        Boolean(rec.classification.isMateBlunder) === Boolean(updatedCls.isMateBlunder)
       ) {
         return prev;
       }

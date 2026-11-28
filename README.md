@@ -19,6 +19,13 @@
 
 ## 🌟 Highlights & Core Modules
 
+### 0. 🎯 Daily Learning Loop & Personal Diagnosis (`Bugün` & `Oyun Teşhisi`)
+Connects every module in the app into one closed training cycle:
+- **"Bugün Ne Çalışayım?" (`TodayDashboard`):** Opens with one concrete daily target and a 3-step, **10-minute recommended plan** (`4 + 3 + 3` min) that adapts automatically between starter onboarding and personalized drills.
+- **PGN & Lichess Game Diagnosis (`GameDiagnosis`):** Paste 1–5 PGNs or enter any public Lichess username (no token required). An isolated 2-pass Stockfish analyzer (depth-8 scan skipping book moves → depth-11 verification on turning points) detects your top 2–3 recurring weaknesses (`Boşta Taş`, `Açılış`, `Taktik`, `Oyunsonu`, `Şah Güvenliği`, `Konumsal`) and feeds verified mistakes straight into your SM-2 Blunder Book.
+- **True SM-2 Spaced Repetition (`Hata Defteri`):** Replaces simple solve counters with real interval expansion (`1d → 4d → 10d+`), 10-minute retry on mistakes, speed-sensitive ease adjustment, and `streak >= 3` + `interval >= 7d` mastery.
+- **Recurrence Progress Tracking:** Measures not only `% Accuracy`, but whether the **same mistake category per game** is decreasing (`Azalıyor` / `Artıyor` / `Sabit`) across recent vs earlier matches.
+
 ### 1. 🎯 Opening School & Live XAI Coach (`Açılış Okulu & Koç`)
 A clean, real-time coaching cockpit powered by algorithmic chess intelligence rather than canned text:
 - **🌳 Unlimited Visual Opening Tree (`Görsel Açılış Ağacı`)**
@@ -59,14 +66,14 @@ Active across both **Opening School & Coach** and **Free Play Arena**:
 - **Persistent PGN Badges & Category Counters** beside every move in the notation list.
 
 ### 4. ⚔️ Free Play & Match Arena (`Serbest Oyun`)
-- Play against **4 Stockfish ELO tiers** (`800`, `1200`, `1600`, `2200+`) or **2-Player Local Mode (`2 Kişilik`)**.
-- Configurable chess clocks (`3 dk Blitz`, `5 dk Blitz`, `10 dk Rapid`, `Süresiz`), toggleable Evaluation Bar, instant Move Hints, Undo, FEN/PGN clipboard export, live Chess.com accuracy tracking, and 1-click **Save to Blunder Book**.
+- Play against **4 Stockfish depth tiers** (`Seviye 1–4`, depth 3–12, clearly labeled as non-ELO-calibrated engine depths) or **2-Player Local Mode (`2 Kişilik`)**.
+- Configurable chess clocks (`3 dk Blitz`, `5 dk Blitz`, `10 dk Rapid`, `Süresiz`), toggleable Evaluation Bar, instant Move Hints, Undo, FEN/PGN clipboard export, live Chess.com accuracy tracking, and 1-click **Save to Blunder Book** (with automatic motif classification).
 
 ### 5. 🎓 Grandmaster Academy & Tactical Traps (`Akademi & Strateji` / `Tuzaklar & Taktik`)
 - **Endgame Academy (`Oyunsonu — Syzygy`):** 8 interactive multi-step endgame lessons with hints, Stockfish continuation, and Syzygy 7-piece tablebase support.
-- **Middlegame Coach (`Oyun Ortası & Taktik`):** 6 structured middlegame scenarios with playable bot continuation.
+- **Middlegame Coach (`Oyun Ortası & Taktik`):** 6 structured middlegame scenarios with editorial plan labels, live Stockfish current-position analysis, and playable bot continuation.
 - **Interactive Strategy Guide (`Strateji Rehberi`):** 8 core positional concepts with step-by-step interactive board demonstrations.
-- **Trap Trainer (`Tuzaklar & Taktik`):** 12 validated opening traps with difficulty/side filters and interactive verification, paired with your personal **Blunder Book (`Hata Defteri`)**.
+- **Trap Trainer (`Tuzaklar & Taktik`):** 12 validated opening traps with difficulty/side filters, promotion picker (for underpromotion traps), and interactive verification, paired with your **SM-2 Blunder Book (`Hata Defteri`)** and **Game Diagnosis (`Oyun Teşhisi`)**.
 
 ---
 
@@ -102,11 +109,14 @@ flowchart LR
 
 ## 🚀 Getting Started
 
+Requires **Node.js `22.6+`** (recommended `v24+` for native `.ts` test execution).
+
 ```bash
 git clone https://github.com/yawuztas/satranc.git
 cd satranc
 npm install
 npm run dev      # Start local dev server (http://localhost:5173)
+npm test         # Run content integrity, SM-2, diagnosis & threat tests
 npm run build    # Type-check & production bundle (dist/)
 npm run lint     # Run oxlint checks
 ```
@@ -153,10 +163,11 @@ public/stockfish/              # Local Stockfish WASM/JS worker assets
 
 **Satranç Akademisi**, tamamen tarayıcıda çalışan (**sunucusuz / yerel öncelikli**), açıklanabilir yapay zekâ (XAI) destekli kapsamlı bir satranç eğitim ve maç platformudur.
 
+- **🎯 Günlük Öğrenme Döngüsü (`Bugün` & `Oyun Teşhisi`):** "Bugün Ne Çalışayım?" 10 dakikalık kişisel plan (`4 + 3 + 3` dk), 2 aşamalı PGN / Lichess maç teşhisi, SM-2 aralıklı tekrar (`Hata Defteri`) ve aynı hatanın maç başına azalma trendi.
 - **🎯 Açılış Okulu & Canlı Koç:** Sınırsız **Görsel Açılış Ağacı** (`Ana Hat`, `Gambitler`, `Tümü`), tek tıkla 2 hamle oynatan **tıklanabilir 2. seviye alt dallar**, **`▶ Devamını İzle` ↔ `↩ İlk Haline Dön`** otomatik önizleme modu, **Null-Move Tehdit Radarı (🔴)** ve **Klasik Stockfish `eval` Fark Analizi (🟢)**.
 - **📚 3.815 Açılış & 1.312 Gambit Kütüphanesi:** Her gün otomatik yenilenen **🌟 Günün Açılışı** ve **🔥 Günün Gambiti**, `🎲 Rastgele Keşfet`, anlık arama (isim / ECO / hamle), **⭐ Favorilerim (Kişisel Repertuvar)**, canlı önizleme tahtası ve tek tıkla **`🎯 Canlı Koçta Çalış`** aktarımı.
-- **📊 Chess.com Tarzı Hamle Puanlama & Doğruluk Yüzdesi:** Hem `Açılış Okulu` hem `Serbest Oyun` ekranlarında her hamleye anlık kalite rozeti (`📖 Kitap`, `⭐ En İyi`, `✅ İyi`, `?! Orta`, `? Hata`, `?? Büyük Hata`), piyon kaybı, motorun en iyi önerisi ve canlı **`% Doğruluk`** karnesi.
-- **⚔️ Serbest Oyun Arenası:** `800 / 1200 / 1600 / 2200+ ELO` botlar veya `2 Kişilik` yerel mod, satranç saatleri, Eval çubuğu, İpucu, PGN/FEN kopyalama ve **Hata Defterine Kaydet**.
+- **📊 Chess.com Tarzı Hamle Puanlama & Doğruluk Yüzdesi:** Hem `Açılış Okulu` hem `Serbest Oyun` ekranlarında her hamleye anlık kalite rozeti (`📖 Kitap`, `⭐ En İyi`, `✅ İyi`, `?! Orta`, `? Hata`, `?? Büyük Hata`, eksik kıyaslamada dürüst `— Değerlendirme Yok`), piyon kaybı, motorun en iyi önerisi ve canlı **`% Doğruluk`** karnesi.
+- **⚔️ Serbest Oyun Arenası:** `Seviye 1–4 (D3–D12)` botlar veya `2 Kişilik` yerel mod, satranç saatleri, Eval çubuğu, İpucu, PGN/FEN kopyalama ve **Hata Defterine Kaydet**.
 - **🎓 Akademi & Tuzaklar:** Oyunsonu (Syzygy), Oyun Ortası senaryoları, interaktif Strateji Rehberi ve 12 doğrulanmış açılış tuzağı.
 
 > Ayrıntılı Türkçe rehber için: [README_TR.md](./README_TR.md)

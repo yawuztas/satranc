@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { EndgameAcademy } from './EndgameAcademy';
 import { MiddlegameCoach } from './MiddlegameCoach';
 import { StrategyGuide } from './StrategyGuide';
@@ -6,8 +6,18 @@ import { Crown, Swords, Lightbulb, Compass } from 'lucide-react';
 
 export type AcademySubTab = 'endgame' | 'middlegame' | 'strategy';
 
-export const AcademyView: React.FC = () => {
-  const [subTab, setSubTab] = useState<AcademySubTab>('endgame');
+interface AcademyViewProps {
+  initialSubTab?: AcademySubTab;
+}
+
+export const AcademyView: React.FC<AcademyViewProps> = ({ initialSubTab }) => {
+  const [subTab, setSubTab] = useState<AcademySubTab>(initialSubTab || 'endgame');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   return (
     <div className="flex flex-col flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4 py-3">

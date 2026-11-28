@@ -1,13 +1,27 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { TrapTrainer } from './TrapTrainer';
 import { BlunderBook } from './BlunderBook';
+import { GameDiagnosis, type AppNavigationTarget } from './GameDiagnosis';
 import { blunderBookService } from '../services/blunderBookService';
-import { Skull, BookOpen } from 'lucide-react';
+import { Skull, BookOpen, Activity } from 'lucide-react';
 
-export const PuzzlesView: React.FC = () => {
-  const [subTab, setSubTab] = useState<'traps' | 'blunders'>('traps');
+export type PuzzlesSubTab = 'traps' | 'blunders' | 'diagnosis';
+
+interface PuzzlesViewProps {
+  initialSubTab?: PuzzlesSubTab;
+  onNavigate?: (target: AppNavigationTarget) => void;
+}
+
+export const PuzzlesView: React.FC<PuzzlesViewProps> = ({ initialSubTab, onNavigate }) => {
+  const [subTab, setSubTab] = useState<PuzzlesSubTab>(initialSubTab || 'traps');
   const [dueCount, setDueCount] = useState<number>(() => blunderBookService.getDueCount());
   const [totalCount, setTotalCount] = useState<number>(() => blunderBookService.getCount());
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   const refreshCounts = useCallback(() => {
     setDueCount(blunderBookService.getDueCount());
@@ -21,14 +35,14 @@ export const PuzzlesView: React.FC = () => {
         <div className="flex items-center gap-2 px-2">
           <Skull className="w-5 h-5 text-rose-400" />
           <div>
-            <h2 className="text-sm font-bold text-white leading-tight">Taktik & Tuzak Merkezi</h2>
+            <h2 className="text-sm font-bold text-white leading-tight">Taktik, Hata Defteri & Teşhis</h2>
             <p className="text-[11px] text-slate-400">
-              Açılış tuzakları ve SM-2 aralıklı tekrarlı kişisel hata defteri
+              Açılış tuzakları, SM-2 aralıklı tekrar ve kendi maçlarından zayıflık teşhisi
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
           <button
             type="button"
             onClick={() => setSubTab('traps')}
@@ -66,11 +80,31 @@ export const PuzzlesView: React.FC = () => {
               </span>
             ) : null}
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              refreshCounts();
+              setSubTab('diagnosis');
+            }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              subTab === 'diagnosis'
+                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Oyun Teşhisi (PGN/Lichess)</span>
+          </button>
         </div>
       </div>
 
       <div className="flex-1">
-        {subTab === 'traps' ? <TrapTrainer /> : <BlunderBook onDataChange={refreshCounts} />}
+        {subTab === 'traps' && <TrapTrainer />}
+        {subTab === 'blunders' && <BlunderBook onDataChange={refreshCounts} />}
+        {subTab === 'diagnosis' && (
+          <GameDiagnosis onNavigate={onNavigate} onDataChange={refreshCounts} />
+        )}
       </div>
     </div>
   );

@@ -16,6 +16,13 @@ import {
   classifyMistakeCategory,
   normalizeSpacedState,
 } from '../src/utils/spacedRepetition.ts';
+import {
+  parsePgnGames,
+  resolvePlayerColor,
+  resolveGameResultForPlayer,
+  buildDiagnosisProfile,
+} from '../src/utils/gameDiagnosis.ts';
+import { buildDailyTrainingPlan } from '../src/utils/dailyPlan.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
 
@@ -514,4 +521,180 @@ test('normalizeSpacedState: resets unproven legacy isMastered records while pres
   assert.equal(provenMastered.isMastered, true);
   assert.equal(provenMastered.streak, 3);
   assert.equal(provenMastered.intervalDays, 10);
+});
+
+test('parsePgnGames: parses multi-game PGN, strips comments/clocks/NAGs/variations, handles headerless & short inputs', () => {
+  const multiPgn = `
+[Event "Lichess Blitz"]
+[Site "https://lichess.org/AbCdEf12"]
+[Date "2026.11.20"]
+[White "Necdet"]
+[Black "OpponentA"]
+[Result "1-0"]
+[ECO "C50"]
+
+1. e4 { [%clk 0:03:00] } 1... e5 $1 (1... c5 2. Nf3) 2. Nf3 Nc6 3. Bc4 Bc5 1-0
+
+[Event "Headerless Copy"]
+[White "Player2"]
+[Black "Necdet"]
+[Result "0-1"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 0-1
+`;
+
+  const games = parsePgnGames(multiPgn, 5, 1_700_000_000_000);
+  assert.equal(games.length, 2);
+  assert.equal(games[0].externalGameId, 'lichess_AbCdEf12');
+  assert.equal(games[0].moves.length, 6);
+  assert.equal(games[0].moves[0].san, 'e4');
+  assert.equal(games[0].moves[5].san, 'Bc5');
+  assert.equal(resolvePlayerColor(games[0], 'necdet', 'black'), 'white');
+  assert.equal(resolveGameResultForPlayer(games[0].result, 'white'), 'win');
+
+  assert.equal(resolvePlayerColor(games[1], 'necdet', 'white'), 'black');
+  assert.equal(resolveGameResultForPlayer(games[1].result, 'black'), 'win');
+
+  // Headerless raw moves work too
+  const headerless = parsePgnGames('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  assert.equal(headerless.length, 1);
+  assert.equal(headerless[0].moves.length, 6);
+
+  // Too short (<4 plies) or garbage returns empty
+  assert.equal(parsePgnGames('1. e4 e5').length, 0);
+  assert.equal(parsePgnGames('not valid pgn moves xyz').length, 0);
+});
+
+test('buildDiagnosisProfile: ranks top 2-3 recurring weaknesses and detects improving vs worsening recurrence trends', () => {
+  const baseCats = {
+    'hanging-piece': 0,
+    'missed-tactic': 0,
+    opening: 0,
+    'king-safety': 0,
+    endgame: 0,
+    positional: 0,
+  };
+
+  // 4 games: older 2 had 2 hanging-piece each, recent 2 had 0 hanging-piece -> 'improving'
+  // while opening mistakes rose from 0 to 1 -> 'worsening'
+  const games = [
+    {
+      id: 'g4',
+      playedAt: 4000,
+      openingName: 'Sicilya Savunması',
+      accuracyPercent: 86,
+      blunderCount: 0,
+      mistakeCount: 1,
+      categoryCounts: { ...baseCats, opening: 1 },
+    },
+    {
+      id: 'g3',
+      playedAt: 3000,
+      openingName: 'Sicilya Savunması',
+      accuracyPercent: 82,
+      blunderCount: 0,
+      mistakeCount: 1,
+      categoryCounts: { ...baseCats, opening: 1 },
+    },
+    {
+      id: 'g2',
+      playedAt: 2000,
+      openingName: 'İtalyan Açılışı',
+      accuracyPercent: 68,
+      blunderCount: 2,
+      mistakeCount: 0,
+      categoryCounts: { ...baseCats, 'hanging-piece': 2 },
+    },
+    {
+      id: 'g1',
+      playedAt: 1000,
+      openingName: 'İtalyan Açılışı',
+      accuracyPercent: 64,
+      blunderCount: 2,
+      mistakeCount: 0,
+      categoryCounts: { ...baseCats, 'hanging-piece': 2 },
+    },
+  ];
+
+  const blunders = [
+    {
+      openingName: 'Sicilya Savunması',
+      category: 'opening' as const,
+      occurrenceCount: 2,
+      isMastered: false,
+      nextReviewAt: 1000,
+    },
+  ];
+
+  const profile = buildDiagnosisProfile(games, blunders, 5000);
+  assert.equal(profile.analyzedGameCount, 4);
+  assert.equal(profile.averageAccuracy, 75);
+  assert.equal(profile.overallTrend, 'improving');
+  assert.equal(profile.topWeaknesses[0].category, 'hanging-piece');
+  assert.equal(profile.topWeaknesses[0].trend, 'improving');
+  assert.equal(profile.topWeaknesses[1].category, 'opening');
+  assert.equal(profile.topWeaknesses[1].trend, 'worsening');
+  assert.equal(profile.problemOpenings[0].openingName, 'Sicilya Savunması');
+});
+
+test('buildDailyTrainingPlan: generates 10-min starter plan on cold start and personalized SM-2 + weakness plan when data exists', () => {
+  const t0 = 1_700_000_000_000;
+
+  // Cold start: 0 games, 0 blunders
+  const starter = buildDailyTrainingPlan({
+    games: [],
+    blunders: [],
+    dailyOpeningName: 'İtalyan Açılışı',
+    dailyGambitName: 'Muzio Gambiti',
+    now: t0,
+  });
+  assert.equal(starter.mode, 'starter');
+  assert.equal(starter.totalMinutes, 10);
+  assert.equal(starter.steps.length, 3);
+  assert.equal(
+    starter.steps.reduce((s, st) => s + st.minutes, 0),
+    10
+  );
+  assert.equal(starter.steps[0].targetSubTab, 'diagnosis');
+
+  // Personalized mode with due endgame blunders
+  const personalized = buildDailyTrainingPlan({
+    games: [
+      {
+        id: 'g1',
+        playedAt: t0 - 1000,
+        openingName: 'Vezir Gambiti',
+        accuracyPercent: 74,
+        blunderCount: 1,
+        mistakeCount: 1,
+        categoryCounts: {
+          'hanging-piece': 0,
+          'missed-tactic': 0,
+          opening: 0,
+          'king-safety': 0,
+          endgame: 2,
+          positional: 0,
+        },
+      },
+    ],
+    blunders: [
+      {
+        openingName: 'Vezir Gambiti',
+        category: 'endgame',
+        occurrenceCount: 2,
+        isMastered: false,
+        nextReviewAt: t0 - 500,
+      },
+    ],
+    dailyOpeningName: 'İtalyan Açılışı',
+    dailyGambitName: 'Muzio Gambiti',
+    now: t0,
+  });
+  assert.equal(personalized.mode, 'personalized');
+  assert.equal(personalized.dueBlunderCount, 1);
+  assert.equal(personalized.recurringBlunderCount, 1);
+  assert.equal(personalized.steps[0].targetSubTab, 'blunders');
+  assert.equal(personalized.steps[1].targetTab, 'academy');
+  assert.equal(personalized.steps[1].targetSubTab, 'endgame');
+  assert.equal(personalized.steps[2].targetTab, 'free');
 });
