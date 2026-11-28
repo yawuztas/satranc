@@ -6,6 +6,8 @@ import { EvaluationBar } from './EvaluationBar';
 import { stockfishService } from '../services/stockfishService';
 import { blunderBookService } from '../services/blunderBookService';
 import { findOpeningByMoves, getBranchDirectory } from '../data/openingsDatabase';
+import { extractBoardFeatures } from '../utils/boardFeatureExtractor';
+import { classifyMistakeCategory } from '../utils/spacedRepetition';
 import {
   classifyMove,
   computeAccuracySummary,
@@ -50,7 +52,7 @@ const OPPONENT_LABELS: Record<OpponentMode, { label: string; desc: string; depth
   level1: { label: 'Seviye 1', desc: 'Başlangıç (D3)', depth: 3 },
   level2: { label: 'Seviye 2', desc: 'Kulüp (D5)', depth: 5 },
   level3: { label: 'Seviye 3', desc: 'Turnuva (D8)', depth: 8 },
-  level4: { label: 'Seviye 4', desc: 'Tam Güç (D12)', depth: 12 },
+  level4: { label: 'Seviye 4', desc: 'En Yüksek (D12)', depth: 12 },
   local: { label: '2 Kişilik', desc: 'Aynı Ekran', depth: 0 },
 };
 
@@ -426,15 +428,29 @@ export const FreeBoard: React.FC = () => {
   const handleSaveBlunder = () => {
     if (!lastRecord || !canSaveBlunder || !lastRecord.preBestSan) return;
     const opening = findOpeningByMoves(historyMoves);
+    const afterFeatures = extractBoardFeatures(lastRecord.afterFen, lastRecord.mover);
+    const category = classifyMistakeCategory({
+      beforeFen: lastRecord.beforeFen,
+      ply: records.length,
+      cpLoss: lastRecord.classification?.cpLoss,
+      isMateAgainstMover:
+        lastRecord.classification?.quality === 'blunder' &&
+        (lastRecord.classification?.cpLoss ?? 0) >= 800,
+      leftPieceHanging: afterFeatures.friendlyHanging.length > 0,
+    });
+
     blunderBookService.save({
       fen: lastRecord.beforeFen,
       historyMoves: historyMoves.slice(0, -1),
       playedSan: lastRecord.san,
       bestMoveSan: lastRecord.preBestSan,
+      cpLoss: lastRecord.classification?.cpLoss,
       openingName: opening?.name || 'Serbest Oyun',
       explanation:
         lastRecord.classification?.summary ||
         `${lastRecord.san} hamlesi yerine ${lastRecord.preBestSan} önerilmişti.`,
+      category,
+      source: 'free-board',
     });
     setBlunderSaved(true);
     soundManager.playSuccess();

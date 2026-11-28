@@ -289,7 +289,7 @@ export const MiddlegameCoach: React.FC = () => {
                 </span>
               </div>
               <div className="flex items-center justify-between border-t border-slate-800/80 pt-1.5 text-[11px]">
-                <span className="text-slate-400">Stockfish Doğrulaması (D{engineEval?.depth || 0}):</span>
+                <span className="text-slate-400">Mevcut Konum Analizi (Stockfish D{engineEval?.depth || 0}):</span>
                 {engineEval && engineEval.fen === game.fen() ? (
                   <span className="font-mono font-bold text-emerald-300">
                     {engineEval.bestMoveSan || engineEval.bestMove || '—'} •{' '}

@@ -1,97 +1,60 @@
 /**
- * Kişisel Hata Defteri (Personal Blunder Book & Spaced Practice Service)
- * Persists user tactical mistakes and suboptimal opening moves for targeted review.
+ * Kişisel Hata Defteri (Personal Blunder Book & True SM-2 Spaced Repetition Service)
+ * Delegates persistence through UserRepository so cloud sync (Supabase) can plug in cleanly.
  */
+import {
+  userRepository,
+  type UserBlunderRecord,
+  type SaveBlunderInput,
+} from './userRepository';
+import {
+  isDueForReview,
+  ALL_MISTAKE_CATEGORIES,
+  type MistakeCategory,
+} from '../utils/spacedRepetition';
 
-export interface BlunderRecord {
-  id: string;
-  fen: string;
-  historyMoves: string[];
-  playedSan: string;
-  bestMoveSan: string;
-  openingName: string;
-  explanation: string;
-  createdAt: number;
-  lastPracticedAt?: number;
-  solveCount: number;
-  failCount: number;
-  isMastered: boolean;
-}
-
-const STORAGE_KEY = 'satranc_blunder_records';
+export type BlunderRecord = UserBlunderRecord;
+export type { SaveBlunderInput };
 
 export const blunderBookService = {
   getAll(): BlunderRecord[] {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
+    return userRepository.getBlunders();
   },
 
-  save(blunder: Omit<BlunderRecord, 'id' | 'createdAt' | 'solveCount' | 'failCount' | 'isMastered'>): BlunderRecord {
-    const list = this.getAll();
-    // Avoid duplicate entry for the exact same FEN and played move
-    const existing = list.find((b) => b.fen === blunder.fen && b.playedSan === blunder.playedSan);
-    if (existing) {
-      return existing;
-    }
-
-    const newRecord: BlunderRecord = {
-      ...blunder,
-      id: `blunder_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: Date.now(),
-      solveCount: 0,
-      failCount: 0,
-      isMastered: false,
-    };
-
-    list.unshift(newRecord);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 100))); // Keep up to 100 entries
-    } catch (e) {
-      console.warn('Failed to persist blunder record:', e);
-    }
-    return newRecord;
+  getDue(now: number = Date.now()): BlunderRecord[] {
+    return userRepository.getBlunders().filter((b) => isDueForReview(b, now));
   },
 
-  recordAttempt(id: string, success: boolean): void {
-    const list = this.getAll();
-    const item = list.find((b) => b.id === id);
-    if (!item) return;
+  getDueCount(now: number = Date.now()): number {
+    return this.getDue(now).length;
+  },
 
-    item.lastPracticedAt = Date.now();
-    if (success) {
-      item.solveCount += 1;
-      if (item.solveCount >= 2) {
-        item.isMastered = true;
-      }
-    } else {
-      item.failCount += 1;
-      item.isMastered = false;
-    }
+  save(blunder: SaveBlunderInput): BlunderRecord {
+    return userRepository.saveBlunder(blunder);
+  },
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch {}
+  recordAttempt(id: string, success: boolean, solveMs?: number): BlunderRecord | null {
+    return userRepository.recordBlunderAttempt(id, success, solveMs);
   },
 
   delete(id: string): void {
-    const list = this.getAll().filter((b) => b.id !== id);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch {}
+    userRepository.deleteBlunder(id);
   },
 
   clear(): void {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(STORAGE_KEY);
-    }
+    userRepository.clearBlunders();
   },
 
   getCount(): number {
-    return this.getAll().length;
+    return userRepository.getBlunders().length;
+  },
+
+  getCategoryCounts(): Record<MistakeCategory, number> {
+    const counts = {} as Record<MistakeCategory, number>;
+    for (const cat of ALL_MISTAKE_CATEGORIES) counts[cat] = 0;
+    for (const item of userRepository.getBlunders()) {
+      counts[item.category] = (counts[item.category] || 0) + item.occurrenceCount;
+    }
+    return counts;
   },
 };

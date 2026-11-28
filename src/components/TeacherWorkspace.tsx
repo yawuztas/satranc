@@ -10,6 +10,8 @@ import { nullMoveThreatService, type OpponentThreat } from '../services/nullMove
 import { classicEvalService, type EvalDeltaReason } from '../services/classicEvalService';
 import { fetchOpeningStats, type OpeningStatsResponse } from '../services/lichessService';
 import { favoritesService } from '../services/favoritesService';
+import { blunderBookService } from '../services/blunderBookService';
+import { classifyMistakeCategory } from '../utils/spacedRepetition';
 import {
   extractBoardFeatures,
   extractMoveImpact,
@@ -61,6 +63,7 @@ import {
   Send,
   Brain,
   Trash2,
+  BookmarkPlus,
 } from 'lucide-react';
 
 interface MoveRecord {
@@ -142,6 +145,7 @@ export const TeacherWorkspace: React.FC = () => {
   const [chatMessages, setChatMessages] = useState<CoachChatMessage[]>([]);
   const [chatInput, setChatInput] = useState<string>('');
   const [chatLoading, setChatLoading] = useState<boolean>(false);
+  const [savedBlunderFen, setSavedBlunderFen] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const historyMoves = useMemo(() => records.map((r) => r.san), [records]);
@@ -1034,6 +1038,54 @@ export const TeacherWorkspace: React.FC = () => {
   }, [branchDirectory.branches, masterStats]);
 
   const lastMoveClassification = lastRecord?.classification;
+
+  const canSaveLastMoveToBlunderBook = useMemo(() => {
+    if (!lastRecord || !lastMoveClassification) return false;
+    if (
+      lastMoveClassification.quality !== 'mistake' &&
+      lastMoveClassification.quality !== 'blunder'
+    ) {
+      return false;
+    }
+    const candidate = lastRecord.preBestSan;
+    if (!candidate || candidate === '?') return false;
+    try {
+      const check = new Chess(lastRecord.beforeFen);
+      return Boolean(check.move(candidate));
+    } catch {
+      return false;
+    }
+  }, [lastRecord, lastMoveClassification]);
+
+  const handleSaveCoachBlunder = useCallback(() => {
+    if (!lastRecord || !lastRecord.preBestSan || !canSaveLastMoveToBlunderBook) return;
+    const afterFeatures = extractBoardFeatures(lastRecord.afterFen, lastRecord.mover);
+    const category = classifyMistakeCategory({
+      beforeFen: lastRecord.beforeFen,
+      ply: records.length,
+      cpLoss: lastMoveClassification?.cpLoss,
+      isMateAgainstMover:
+        lastMoveClassification?.quality === 'blunder' &&
+        (lastMoveClassification?.cpLoss ?? 0) >= 800,
+      leftPieceHanging: afterFeatures.friendlyHanging.length > 0,
+    });
+
+    blunderBookService.save({
+      fen: lastRecord.beforeFen,
+      historyMoves: historyMoves.slice(0, -1),
+      playedSan: lastRecord.san,
+      bestMoveSan: lastRecord.preBestSan,
+      cpLoss: lastMoveClassification?.cpLoss,
+      openingName: openingInfo?.name || 'Açılış Çalışması',
+      explanation:
+        lastMoveClassification?.summary ||
+        `${lastRecord.san} yerine ${lastRecord.preBestSan} önerilmişti.`,
+      category,
+      source: 'coach',
+    });
+    setSavedBlunderFen(lastRecord.afterFen);
+    soundManager.playSuccess();
+  }, [lastRecord, canSaveLastMoveToBlunderBook, records.length, lastMoveClassification, historyMoves, openingInfo]);
   const hasActiveTactics = Boolean(
     boardFeatures &&
       (boardFeatures.friendlyHanging.length > 0 ||
@@ -1194,11 +1246,30 @@ export const TeacherWorkspace: React.FC = () => {
                   )}
                 </div>
 
-                {accuracySummary.totalRated > 0 && accuracySummary.accuracyPercent !== null && (
-                  <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300 shrink-0">
-                    Doğruluk <span className="font-mono">%{accuracySummary.accuracyPercent}</span>
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {canSaveLastMoveToBlunderBook && (
+                    <button
+                      type="button"
+                      onClick={handleSaveCoachBlunder}
+                      disabled={savedBlunderFen === lastRecord.afterFen}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold transition ${
+                        savedBlunderFen === lastRecord.afterFen
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                          : 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                      }`}
+                    >
+                      <BookmarkPlus className="h-3 w-3" />
+                      <span>
+                        {savedBlunderFen === lastRecord.afterFen ? 'Defterde' : 'Deftere Ekle'}
+                      </span>
+                    </button>
+                  )}
+                  {accuracySummary.totalRated > 0 && accuracySummary.accuracyPercent !== null && (
+                    <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                      Doğruluk <span className="font-mono">%{accuracySummary.accuracyPercent}</span>
+                    </span>
+                  )}
+                </div>
               </div>
             )}
 

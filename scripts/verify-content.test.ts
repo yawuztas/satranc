@@ -7,6 +7,14 @@ import { TRAPS_DATA } from '../src/data/trapsData.ts';
 import { STRATEGY_CONCEPTS } from '../src/data/strategyTipsData.ts';
 import { classifyMove, computeAccuracySummary } from '../src/utils/moveClassifier.ts';
 import { evaluateNullMoveThreat } from '../src/utils/threatEvaluator.ts';
+import {
+  createInitialSpacedState,
+  scheduleNextReview,
+  isDueForReview,
+  formatDueStatusTr,
+  sortByReviewPriority,
+  classifyMistakeCategory,
+} from '../src/utils/spacedRepetition.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
 
@@ -332,4 +340,95 @@ test('evaluateNullMoveThreat: prevents false alarms while catching real mates & 
   });
   assert.equal(defensiveEscape.isSevereThreat, false);
   assert.equal(defensiveEscape.isDefensiveEscape, true);
+});
+
+test('spacedRepetition (SM-2): schedules shorter on wrong/slow answers, expands on fast clean solves, and requires streak>=3 for mastery', () => {
+  const t0 = 1_700_000_000_000;
+  const DAY = 24 * 60 * 60 * 1000;
+  let state = createInitialSpacedState(t0);
+  assert.equal(isDueForReview(state, t0), true);
+  assert.equal(formatDueStatusTr(state, t0), 'Şimdi Tekrar');
+
+  // 1st solve (fast, 5s) -> interval = 1 day, NOT yet mastered
+  state = scheduleNextReview(state, { success: true, solveMs: 5_000, now: t0 });
+  assert.equal(state.streak, 1);
+  assert.equal(state.intervalDays, 1);
+  assert.equal(state.isMastered, false);
+  assert.equal(isDueForReview(state, t0 + 1000), false);
+  assert.equal(formatDueStatusTr(state, t0 + 1000), 'Yarın');
+
+  // 2nd solve (fast, 6s) -> interval = 4 days, STILL NOT mastered (must be streak >= 3 && interval >= 7)
+  const t1 = t0 + DAY;
+  state = scheduleNextReview(state, { success: true, solveMs: 6_000, now: t1 });
+  assert.equal(state.streak, 2);
+  assert.equal(state.intervalDays, 4);
+  assert.equal(state.isMastered, false);
+
+  // Compare with slow 2nd solve -> shorter interval (3 days) and lower ease
+  const slow2 = scheduleNextReview(
+    scheduleNextReview(createInitialSpacedState(t0), { success: true, solveMs: 5_000, now: t0 }),
+    { success: true, solveMs: 45_000, now: t1 }
+  );
+  assert.equal(slow2.intervalDays, 3);
+  assert.ok(slow2.easeFactor < state.easeFactor);
+
+  // 3rd solve (fast, 5s) -> interval >= 7 days & streak = 3 -> mastered!
+  const t2 = t1 + 4 * DAY;
+  state = scheduleNextReview(state, { success: true, solveMs: 5_000, now: t2 });
+  assert.equal(state.streak, 3);
+  assert.ok(state.intervalDays >= 7);
+  assert.equal(state.isMastered, true);
+
+  // Wrong answer resets streak, clears mastery, schedules 10 min later
+  const t3 = t2 + 12 * DAY;
+  const failed = scheduleNextReview(state, { success: false, solveMs: 9_000, now: t3 });
+  assert.equal(failed.streak, 0);
+  assert.equal(failed.intervalDays, 0);
+  assert.equal(failed.isMastered, false);
+  assert.equal(failed.nextReviewAt, t3 + 10 * 60 * 1000);
+  assert.equal(formatDueStatusTr(failed, t3), '10 dk sonra');
+
+  // Priority sorting puts due recurring items first
+  const sorted = sortByReviewPriority(
+    [
+      { id: 'future', nextReviewAt: t3 + DAY, failCount: 0, occurrenceCount: 5 },
+      { id: 'due-1x', nextReviewAt: t3 - 1000, failCount: 0, occurrenceCount: 1 },
+      { id: 'due-3x', nextReviewAt: t3 - 500, failCount: 1, occurrenceCount: 3 },
+    ],
+    t3
+  );
+  assert.deepEqual(
+    sorted.map((x) => x.id),
+    ['due-3x', 'due-1x', 'future']
+  );
+});
+
+test('classifyMistakeCategory: accurately labels king-safety, endgame, hanging-piece, opening, tactic, and positional', () => {
+  const startFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const endgameFen = '4k3/8/8/4P3/8/8/4K3/5R2 w - - 0 40';
+
+  assert.equal(
+    classifyMistakeCategory({ beforeFen: startFen, ply: 20, cpLoss: 1000, isMateAgainstMover: true }),
+    'king-safety'
+  );
+  assert.equal(
+    classifyMistakeCategory({ beforeFen: endgameFen, ply: 40, cpLoss: 250 }),
+    'endgame'
+  );
+  assert.equal(
+    classifyMistakeCategory({ beforeFen: startFen, ply: 10, cpLoss: 320, leftPieceHanging: true }),
+    'hanging-piece'
+  );
+  assert.equal(
+    classifyMistakeCategory({ beforeFen: startFen, ply: 8, cpLoss: 160, leftPieceHanging: false }),
+    'opening'
+  );
+  assert.equal(
+    classifyMistakeCategory({ beforeFen: startFen, ply: 22, cpLoss: 240, leftPieceHanging: false }),
+    'missed-tactic'
+  );
+  assert.equal(
+    classifyMistakeCategory({ beforeFen: startFen, ply: 22, cpLoss: 90, leftPieceHanging: false }),
+    'positional'
+  );
 });
