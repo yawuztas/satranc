@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { userRepository } from '../services/userRepository';
 import { blunderBookService } from '../services/blunderBookService';
+import { geminiCoachService, type PersonalCoachAiReport } from '../services/geminiCoachService';
 import { useAuth } from '../contexts/AuthContext';
 import { getDailyOpenings } from '../data/openingsDatabase';
 import { buildDailyTrainingPlan } from '../utils/dailyPlan';
@@ -37,6 +38,9 @@ import {
   Compass,
   Cloud,
   GraduationCap,
+  Globe,
+  RefreshCw,
+  Bot,
 } from 'lucide-react';
 
 interface TodayDashboardProps {
@@ -67,6 +71,18 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate, onOp
     userRepository.getDailyCompletedSteps(plan.dateKey)
   );
   const [showSpotlightAnswer, setShowSpotlightAnswer] = useState<boolean>(false);
+
+  const [savedLichessUser, setSavedLichessUser] = useState<string>(() =>
+    userRepository.getLichessUsername()
+  );
+  const [lichessInput, setLichessInput] = useState<string>(() =>
+    userRepository.getLichessUsername()
+  );
+  const [editingLichess, setEditingLichess] = useState<boolean>(false);
+
+  const hasGeminiKey = geminiCoachService.hasApiKey();
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const autoCompletedIds = useMemo(
     () => computeAutoCompletedStepIds(plan, dailyActivity),
@@ -105,6 +121,75 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate, onOp
   );
 
   const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || null;
+  const reportFingerprint = useMemo(
+    () =>
+      `${games.length}:${blunders.length}:${plan.diagnosis.averageAccuracy ?? 'na'}:${
+        topWeakness?.category ?? 'none'
+      }`,
+    [games.length, blunders.length, plan.diagnosis.averageAccuracy, topWeakness]
+  );
+
+  const [aiReport, setAiReport] = useState<PersonalCoachAiReport | null>(() =>
+    geminiCoachService.getCachedPersonalReport(userRepository.getActiveUserId(), reportFingerprint)
+  );
+
+  const handleSaveAndScanLichess = (e: React.FormEvent, autoScan: boolean) => {
+    e.preventDefault();
+    const clean = lichessInput.trim();
+    if (!clean) return;
+    userRepository.setLichessUsername(clean);
+    setSavedLichessUser(clean);
+    setEditingLichess(false);
+    if (autoScan) {
+      onNavigate({ tab: 'puzzles', subTab: 'diagnosis', autoFetchLichess: true });
+    }
+  };
+
+  const handleGenerateAiReport = async () => {
+    if (aiLoading || !hasGeminiKey) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const report = await geminiCoachService.synthesizePersonalCoachReport({
+        displayName,
+        analyzedGameCount: plan.diagnosis.analyzedGameCount,
+        averageAccuracy: plan.diagnosis.averageAccuracy,
+        overallTrend: plan.diagnosis.overallTrend,
+        weakestPhaseLabel: phaseBreakdown.weakestPhase?.label ?? null,
+        whiteAccuracy: colorSplit.white.avgAccuracy,
+        blackAccuracy: colorSplit.black.avgAccuracy,
+        topWeaknesses: plan.diagnosis.topWeaknesses.map((w) => ({
+          label: w.meta.label,
+          count: w.totalCount,
+          perGame: w.perGameRate,
+        })),
+        problemOpenings: plan.diagnosis.problemOpenings.map((o) => ({
+          name: o.openingName,
+          mistakes: o.mistakeCount,
+        })),
+        sampleMistakes: blunders.slice(0, 3).map((b) => ({
+          opening: b.openingName,
+          played: b.playedSan,
+          best: b.bestMoveSan,
+          reason: b.explanation,
+        })),
+      });
+      if (!report) {
+        setAiError('Gemini raporu üretilemedi. API anahtarınızı ve internet bağlantınızı kontrol edin.');
+      } else {
+        setAiReport(report);
+        geminiCoachService.saveCachedPersonalReport(
+          userRepository.getActiveUserId(),
+          reportFingerprint,
+          report
+        );
+      }
+    } catch {
+      setAiError('Gemini raporu alınırken beklenmeyen bir hata oluştu.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
   const narrative = useMemo(
     () =>
       buildCoachNarrative({
@@ -375,6 +460,11 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate, onOp
                               step.targetSubTab === 'blunders' && topWeakness
                                 ? topWeakness.category
                                 : undefined,
+                            openingName:
+                              step.targetTab === 'coach'
+                                ? plan.diagnosis.problemOpenings[0]?.openingName ||
+                                  daily.dailyOpening.nameTr
+                                : undefined,
                           })
                         }
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:border-cyan-500/50 hover:bg-slate-700 transition shrink-0"
@@ -442,7 +532,9 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate, onOp
                 </span>
                 <button
                   type="button"
-                  onClick={() => onNavigate({ tab: 'coach' })}
+                  onClick={() =>
+                    onNavigate({ tab: 'coach', openingName: daily.dailyGambit.nameTr })
+                  }
                   className="font-bold text-amber-300 hover:underline"
                 >
                   Açılış Okulunu Aç →
@@ -584,6 +676,161 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate, onOp
                 </div>
               </div>
             )}
+          </section>
+
+          {/* Lichess Hızlı Senkronizasyon + İsteğe Bağlı AI Başantrenör Özeti */}
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-xl space-y-4">
+            {/* Lichess 1-Tık Tarama */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Globe className="h-4 w-4 text-cyan-400" />
+                  <h2 className="text-sm font-black text-white">Lichess Maç Senkronizasyonu</h2>
+                </div>
+                {savedLichessUser && !editingLichess && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingLichess(true)}
+                    className="text-[11px] font-semibold text-slate-400 hover:text-cyan-300"
+                  >
+                    Kullanıcıyı Değiştir
+                  </button>
+                )}
+              </div>
+
+              {savedLichessUser && !editingLichess ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
+                  <div className="text-xs text-slate-300">
+                    Kayıtlı Lichess hesabın:{' '}
+                    <strong className="text-cyan-300 font-mono">@{savedLichessUser}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigate({
+                        tab: 'puzzles',
+                        subTab: 'diagnosis',
+                        autoFetchLichess: true,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 px-3.5 py-2 text-xs font-black text-cyan-950 transition"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Lichess&apos;ten Yeni Maçları Tara</span>
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => handleSaveAndScanLichess(e, false)}
+                  className="flex flex-col sm:flex-row gap-2"
+                >
+                  <input
+                    type="text"
+                    value={lichessInput}
+                    onChange={(e) => setLichessInput(e.target.value)}
+                    placeholder="Lichess kullanıcı adın (ör: DrNykterstein)"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="submit"
+                      disabled={!lichessInput.trim()}
+                      className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs font-bold text-slate-100 disabled:opacity-45"
+                    >
+                      Kaydet
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!lichessInput.trim()}
+                      onClick={(e) => handleSaveAndScanLichess(e, true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 px-3.5 py-2 text-xs font-black text-cyan-950 transition disabled:opacity-45"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Bağla &amp; Tara</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* İsteğe Bağlı Gemini Kişisel Başantrenör Raporu */}
+            <div className="pt-3 border-t border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bot className="h-4 w-4 text-amber-400" />
+                  <h3 className="text-sm font-black text-white">AI Başantrenör Özeti (İsteğe Bağlı)</h3>
+                </div>
+                {hasGeminiKey && (games.length > 0 || blunders.length > 0) && (
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => void handleGenerateAiReport()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-3 py-1.5 text-xs font-black text-amber-950 transition disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {aiLoading
+                        ? 'Hazırlanıyor...'
+                        : aiReport
+                          ? 'Raporu Yenile'
+                          : 'Kişisel AI Raporu Üret'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {!hasGeminiKey ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <span>
+                    Gemini API anahtarı eklersen tüm maç verilerini yorumlayan haftalık AI koç
+                    raporu da alabilirsin.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ tab: 'settings' })}
+                    className="font-bold text-amber-300 hover:underline shrink-0"
+                  >
+                    Ayarlardan Anahtar Ekle →
+                  </button>
+                </div>
+              ) : games.length === 0 && blunders.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Kişisel AI raporu üretmek için önce en az 1 PGN/Lichess maçı analiz et.
+                </p>
+              ) : (
+                <>
+                  {aiError && (
+                    <p className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                      {aiError}
+                    </p>
+                  )}
+                  {aiReport ? (
+                    <div className="rounded-xl border border-amber-500/30 bg-slate-950/75 p-3.5 space-y-2 text-xs">
+                      <p className="text-slate-200 leading-relaxed">{aiReport.executiveSummary}</p>
+                      <div className="text-amber-300 font-bold">
+                        Bu Haftaki Odak: {aiReport.weeklyFocus}
+                      </div>
+                      {aiReport.concreteDrills.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-1 text-slate-300">
+                          {aiReport.concreteDrills.map((d, idx) => (
+                            <li key={idx}>{d}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <p className="text-[11px] text-emerald-300 font-semibold">
+                        {aiReport.encouragement}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-400">
+                      Mevcut maç istatistiklerinle kişisel bir haftalık değerlendirme almak için{' '}
+                      <strong className="text-slate-200">&quot;Kişisel AI Raporu Üret&quot;</strong>{' '}
+                      butonuna basabilirsin.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </section>
         </div>
 
@@ -833,10 +1080,12 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({ onNavigate, onOp
                     <button
                       key={op.openingName}
                       type="button"
-                      onClick={() => onNavigate({ tab: 'coach' })}
+                      onClick={() =>
+                        onNavigate({ tab: 'coach', openingName: op.openingName })
+                      }
                       className="rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition"
                     >
-                      {op.openingName} ({op.mistakeCount} hata)
+                      {op.openingName} ({op.mistakeCount} hata) →
                     </button>
                   ))}
                 </div>

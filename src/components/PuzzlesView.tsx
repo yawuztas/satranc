@@ -12,6 +12,7 @@ interface PuzzlesViewProps {
   initialSubTab?: PuzzlesSubTab;
   initialBlunderId?: string;
   initialBlunderCategory?: MistakeCategory | 'all';
+  autoFetchLichess?: boolean;
   navNonce?: number;
   onNavigate?: (target: AppNavigationTarget) => void;
 }
@@ -20,6 +21,7 @@ export const PuzzlesView: React.FC<PuzzlesViewProps> = ({
   initialSubTab,
   initialBlunderId,
   initialBlunderCategory,
+  autoFetchLichess,
   navNonce,
   onNavigate,
 }) => {
@@ -120,7 +122,12 @@ export const PuzzlesView: React.FC<PuzzlesViewProps> = ({
           />
         )}
         {subTab === 'diagnosis' && (
-          <GameDiagnosis onNavigate={onNavigate} onDataChange={refreshCounts} />
+          <GameDiagnosis
+            onNavigate={onNavigate}
+            onDataChange={refreshCounts}
+            autoFetchLichess={autoFetchLichess}
+            navNonce={navNonce}
+          />
         )}
       </div>
     </div>

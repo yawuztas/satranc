@@ -41,6 +41,7 @@ import {
   computeAutoCompletedStepIds,
   buildCoachNarrative,
   getCoachingPrescription,
+  matchOpeningEntryByName,
 } from '../src/utils/coachAnalytics.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
@@ -1176,4 +1177,67 @@ test('LocalUserRepository & mergeUserDataSnapshots: automatically tracks and mer
     gamesAnalyzed: 1,
     practiceGamesPlayed: 1,
   });
+});
+
+test('Phase 2 deep-linking & Lichess profile sync: matchOpeningEntryByName and repository lichessUsername isolation', () => {
+  const catalog = [
+    { name: 'Italian Game', nameTr: 'İtalyan Açılışı', plyCount: 6, popularity: 100 },
+    {
+      name: 'Italian Game: Giuoco Pianissimo',
+      nameTr: 'İtalyan Açılışı: Giuoco Pianissimo',
+      plyCount: 10,
+      popularity: 60,
+    },
+    { name: 'Sicilian Defense', nameTr: 'Sicilya Savunması', plyCount: 2, popularity: 200 },
+    {
+      name: 'Banned Line',
+      nameTr: 'Yasaklı Hat',
+      plyCount: 4,
+      popularity: 999,
+      isBanned: true,
+    },
+  ];
+
+  // Exact Turkish match
+  assert.equal(
+    matchOpeningEntryByName(catalog, 'İtalyan Açılışı: Giuoco Pianissimo')?.name,
+    'Italian Game: Giuoco Pianissimo'
+  );
+  // Base-name fallback when subvariant label differs
+  assert.equal(
+    matchOpeningEntryByName(catalog, 'İtalyan Açılışı: Bilinmeyen Alt Varyant')?.name,
+    'Italian Game'
+  );
+  // Ignores banned lines
+  assert.equal(matchOpeningEntryByName(catalog, 'Yasaklı Hat'), null);
+
+  // Per-user Lichess username isolation + cloud snapshot merge
+  const map = new Map<string, string>();
+  const storage: KeyValueStorage = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+  const repo = new LocalUserRepository(storage);
+  repo.setLichessUsername('guest_player');
+  assert.equal(repo.getLichessUsername(), 'guest_player');
+
+  repo.setActiveUser('uid_necdet');
+  assert.equal(repo.getLichessUsername(), '');
+  repo.setLichessUsername('necdet_chess');
+  assert.equal(repo.getLichessUsername(), 'necdet_chess');
+
+  const cloudSnap: UserDataSnapshot = {
+    blunders: [],
+    games: [],
+    favoriteOpeningIds: [],
+    dailyCompleted: null,
+    lichessUsername: 'old_handle',
+  };
+  const merged = mergeUserDataSnapshots(cloudSnap, repo.exportSnapshot('uid_necdet'), 'uid_necdet');
+  assert.equal(merged.lichessUsername, 'necdet_chess');
 });

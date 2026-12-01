@@ -105,6 +105,9 @@ export interface UserRepository {
   getDailyActivity(dateKey: string): DailyActivityStats;
   recordPracticeSession(now?: number): void;
 
+  getLichessUsername(): string;
+  setLichessUsername(username: string): void;
+
   exportSnapshot(userId?: string): UserDataSnapshot;
   replaceSnapshot(snapshot: UserDataSnapshot, userId?: string): void;
   clearSnapshot(userId?: string): void;
@@ -132,6 +135,7 @@ const LEGACY_KEYS = {
   games: 'satranc_analyzed_games_v1',
   daily: 'satranc_daily_completed_v1',
   activity: 'satranc_activity_v1',
+  lichess: 'satranc_last_lichess_user',
 } as const;
 
 function getScopedKeys(userId: string) {
@@ -144,6 +148,7 @@ function getScopedKeys(userId: string) {
     games: `satranc_u_${userId}_games`,
     daily: `satranc_u_${userId}_daily`,
     activity: `satranc_u_${userId}_activity`,
+    lichess: `satranc_u_${userId}_lichess`,
   };
 }
 
@@ -574,8 +579,30 @@ export class LocalUserRepository implements UserRepository {
     this.recordActivity('practice-game', now, true);
   }
 
+  private readLichessForUser(targetUserId: string): string {
+    if (!this.storage) return '';
+    return (this.storage.getItem(this.keys(targetUserId).lichess) || '').trim();
+  }
+
+  getLichessUsername(): string {
+    return this.readLichessForUser(this.userId);
+  }
+
+  setLichessUsername(username: string): void {
+    const clean = username.trim();
+    const key = this.keys().lichess;
+    if (clean === this.getLichessUsername()) return;
+    if (clean) {
+      this.storage?.setItem(key, clean);
+    } else {
+      this.storage?.removeItem(key);
+    }
+    this.notifyMutation('profile');
+  }
+
   exportSnapshot(userId: string = this.userId): UserDataSnapshot {
     const activity = this.readActivityStateForUser(userId);
+    const lichess = this.readLichessForUser(userId);
     return {
       blunders: this.readBlundersForUser(userId),
       games: this.readGamesForUser(userId),
@@ -583,6 +610,7 @@ export class LocalUserRepository implements UserRepository {
       dailyCompleted: this.readDailyRecordForUser(userId),
       activityDates: activity.activityDates,
       dailyActivity: activity.dailyActivity,
+      lichessUsername: lichess || null,
     };
   }
 
@@ -603,6 +631,12 @@ export class LocalUserRepository implements UserRepository {
     } else {
       this.storage?.removeItem(keys.activity);
     }
+    const lichess = snapshot.lichessUsername?.trim();
+    if (lichess) {
+      this.storage?.setItem(keys.lichess, lichess);
+    } else {
+      this.storage?.removeItem(keys.lichess);
+    }
   }
 
   clearSnapshot(userId: string = this.userId): void {
@@ -612,6 +646,7 @@ export class LocalUserRepository implements UserRepository {
     this.storage?.removeItem(keys.favorites);
     this.storage?.removeItem(keys.daily);
     this.storage?.removeItem(keys.activity);
+    this.storage?.removeItem(keys.lichess);
   }
 
   hasAnyData(userId: string = this.userId): boolean {
@@ -621,7 +656,8 @@ export class LocalUserRepository implements UserRepository {
       snap.games.length > 0 ||
       snap.favoriteOpeningIds.length > 0 ||
       Boolean(snap.dailyCompleted && snap.dailyCompleted.stepIds.length > 0) ||
-      Boolean(snap.activityDates && snap.activityDates.length > 0)
+      Boolean(snap.activityDates && snap.activityDates.length > 0) ||
+      Boolean(snap.lichessUsername)
     );
   }
 

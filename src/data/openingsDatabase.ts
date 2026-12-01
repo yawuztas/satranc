@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import type { CandidateMove } from '../types/tree';
 import { MAX_CANDIDATE_CHOICES } from '../types/lesson';
 import { getCandidateColor } from './openingTreeData';
+import { matchOpeningEntryByName } from '../utils/coachAnalytics';
 
 export interface EcoOpening {
   eco: string;
@@ -282,6 +283,13 @@ export function getDailyOpenings(date: Date = new Date()): DailyOpeningsResult {
     dailyOpening,
     dailyGambit,
   };
+}
+
+/**
+ * Finds the best matching catalog opening by Turkish or English name (exact -> prefix -> substring).
+ */
+export function findOpeningByName(query: string): OpeningCatalogEntry | null {
+  return matchOpeningEntryByName(OPENING_CATALOG, query);
 }
 
 /**

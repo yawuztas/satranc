@@ -441,3 +441,52 @@ export function buildCoachNarrative(params: {
     body: parts.join(' '),
   };
 }
+
+/**
+ * Pure name matcher usable across both the browser opening catalog and Node unit tests.
+ */
+export function matchOpeningEntryByName<
+  T extends {
+    name: string;
+    nameTr: string;
+    plyCount: number;
+    popularity: number;
+    isBanned?: boolean;
+  },
+>(entries: readonly T[], query: string): T | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+
+  const pool = entries.filter((e) => !e.isBanned);
+  const runSearch = (needle: string): T | null => {
+    const exact = pool
+      .filter((e) => e.nameTr.toLowerCase() === needle || e.name.toLowerCase() === needle)
+      .sort((a, b) => b.popularity - a.popularity || a.plyCount - b.plyCount);
+    if (exact.length > 0) return exact[0];
+
+    const prefix = pool
+      .filter(
+        (e) => e.nameTr.toLowerCase().startsWith(needle) || e.name.toLowerCase().startsWith(needle)
+      )
+      .sort((a, b) => a.plyCount - b.plyCount || b.popularity - a.popularity);
+    if (prefix.length > 0) return prefix[0];
+
+    const sub = pool
+      .filter(
+        (e) => e.nameTr.toLowerCase().includes(needle) || e.name.toLowerCase().includes(needle)
+      )
+      .sort((a, b) => b.popularity - a.popularity || a.plyCount - b.plyCount);
+    if (sub.length > 0) return sub[0];
+
+    return null;
+  };
+
+  const direct = runSearch(q);
+  if (direct) return direct;
+
+  const baseQuery = q.split(':')[0].trim();
+  if (baseQuery && baseQuery !== q) {
+    return runSearch(baseQuery);
+  }
+  return null;
+}

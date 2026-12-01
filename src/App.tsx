@@ -23,6 +23,8 @@ function AppShell() {
     puzzles?: PuzzlesSubTab;
     blunderId?: string;
     blunderCategory?: MistakeCategory | 'all';
+    openingName?: string;
+    autoFetchLichess?: boolean;
     navNonce: number;
   }>({ navNonce: 0 });
 
@@ -32,6 +34,8 @@ function AppShell() {
       puzzles: target.tab === 'puzzles' && target.subTab ? (target.subTab as PuzzlesSubTab) : prev.puzzles,
       blunderId: target.blunderId,
       blunderCategory: target.blunderCategory ?? 'all',
+      openingName: target.tab === 'coach' ? target.openingName : undefined,
+      autoFetchLichess: target.tab === 'puzzles' ? Boolean(target.autoFetchLichess) : false,
       navNonce: prev.navNonce + 1,
     }));
     setCurrentTab(target.tab);
@@ -55,7 +59,12 @@ function AppShell() {
               onOpenAuth={() => setAuthModalOpen(true)}
             />
           )}
-          {currentTab === 'coach' && <TeacherWorkspace />}
+          {currentTab === 'coach' && (
+            <TeacherWorkspace
+              initialOpeningName={subTabHint.openingName}
+              navNonce={subTabHint.navNonce}
+            />
+          )}
           {currentTab === 'free' && <FreeBoard />}
           {currentTab === 'academy' && <AcademyView initialSubTab={subTabHint.academy} />}
           {currentTab === 'puzzles' && (
@@ -63,6 +72,7 @@ function AppShell() {
               initialSubTab={subTabHint.puzzles}
               initialBlunderId={subTabHint.blunderId}
               initialBlunderCategory={subTabHint.blunderCategory}
+              autoFetchLichess={subTabHint.autoFetchLichess}
               navNonce={subTabHint.navNonce}
               onNavigate={handleNavigate}
             />

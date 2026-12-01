@@ -13,8 +13,18 @@ export interface GeminiAnalysisResult {
   rawText?: string;
 }
 
+export interface PersonalCoachAiReport {
+  executiveSummary: string;
+  weeklyFocus: string;
+  concreteDrills: string[];
+  encouragement: string;
+  generatedAt: number;
+  modelUsed?: string;
+}
+
 const STORAGE_KEY = 'satranc_gemini_api_key';
 const ACTIVE_MODEL_KEY = 'satranc_gemini_active_model';
+const PERSONAL_REPORT_PREFIX = 'satranc_personal_ai_report_v1_';
 
 /**
  * Clean and sanitize user-provided API keys (strips quotes, prefixes, whitespaces)
@@ -469,5 +479,119 @@ Tahta Taktik Durumu: ${params.tacticalFeatures?.length ? params.tacticalFeatures
       ],
       championParallel: params.championParallel || 'Garry Kasparov ve Magnus Carlsen bu gibi açılışlarda taş koordinasyonu ve merkez dominasyonuna en yüksek önceliği verir.',
     };
+  },
+
+  getCachedPersonalReport(userId: string, fingerprint: string): PersonalCoachAiReport | null {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+      const raw = localStorage.getItem(`${PERSONAL_REPORT_PREFIX}${userId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        fingerprint?: string;
+        report?: PersonalCoachAiReport;
+      };
+      if (parsed.fingerprint === fingerprint && parsed.report) {
+        return parsed.report;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
+  saveCachedPersonalReport(
+    userId: string,
+    fingerprint: string,
+    report: PersonalCoachAiReport
+  ): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      localStorage.setItem(
+        `${PERSONAL_REPORT_PREFIX}${userId}`,
+        JSON.stringify({ fingerprint, report })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  },
+
+  /**
+   * Generates a personalized Turkish weekly training assessment based solely on the player's
+   * actual analyzed games, phase/color diagnostics, and SM-2 mistake patterns.
+   */
+  async synthesizePersonalCoachReport(params: {
+    displayName?: string | null;
+    analyzedGameCount: number;
+    averageAccuracy: number | null;
+    overallTrend: string;
+    weakestPhaseLabel: string | null;
+    whiteAccuracy: number | null;
+    blackAccuracy: number | null;
+    topWeaknesses: Array<{ label: string; count: number; perGame: number }>;
+    problemOpenings: Array<{ name: string; mistakes: number }>;
+    sampleMistakes: Array<{ opening: string; played: string; best: string; reason: string }>;
+  }): Promise<PersonalCoachAiReport | null> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) return null;
+
+    const systemPrompt = `Sen öğrencinin gerçek maç verilerine dayanan kişisel Satranç Başantrenörüsün.
+Verilen sayısal istatistikler dışında tahmin yürütme veya olmayan hata uydurma; somut, kısa ve uygulanabilir Türkçe reçete ver.
+YANITINI SADECE ŞU JSON FORMATINDA VER:
+{
+  "executiveSummary": "Öğrencinin mevcut durumunu rakamlarla özetleyen 2 net cümle",
+  "weeklyFocus": "Bu hafta tek başına odaklanması gereken en kritik 1 konu",
+  "concreteDrills": ["Somut antrenman adımı 1", "Somut antrenman adımı 2", "Somut antrenman adımı 3"],
+  "encouragement": "Kısa ve gerçekçi 1 kapanış cümlesi"
+}`;
+
+    const userPrompt = `Öğrenci: ${params.displayName || 'Oyuncu'}
+Analiz edilen maç: ${params.analyzedGameCount}
+Ortalama doğruluk: ${params.averageAccuracy !== null ? `%${params.averageAccuracy}` : 'Veri yok'}
+Trend: ${params.overallTrend}
+En zayıf oyun evresi: ${params.weakestPhaseLabel || 'Belirlenmedi'}
+Beyaz doğruluk: ${params.whiteAccuracy !== null ? `%${params.whiteAccuracy}` : 'Veri yok'} | Siyah doğruluk: ${params.blackAccuracy !== null ? `%${params.blackAccuracy}` : 'Veri yok'}
+Tekrarlayan zayıflıklar: ${params.topWeaknesses.map((w) => `${w.label} (${w.count} hata, ${w.perGame}/maç)`).join('; ') || 'Yok'}
+Sorunlu açılışlar: ${params.problemOpenings.map((o) => `${o.name} (${o.mistakes} hata)`).join('; ') || 'Yok'}
+Örnek kritik hatalar: ${params.sampleMistakes.map((m) => `${m.opening}: ${m.played} yerine ${m.best} (${m.reason})`).join(' | ') || 'Yok'}`;
+
+    const res = await this.generateContentWithFallback(
+      {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 900,
+          responseMimeType: 'application/json',
+        },
+      },
+      apiKey
+    );
+
+    if (!res?.text) return null;
+    let clean = res.text.trim();
+    if (clean.startsWith('```json')) {
+      clean = clean.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+    } else if (clean.startsWith('```')) {
+      clean = clean.replace(/^```\s*/, '').replace(/\s*```$/, '');
+    }
+
+    try {
+      const parsed = JSON.parse(clean) as Partial<PersonalCoachAiReport>;
+      if (!parsed.executiveSummary || !parsed.weeklyFocus) return null;
+      return {
+        executiveSummary: parsed.executiveSummary,
+        weeklyFocus: parsed.weeklyFocus,
+        concreteDrills: Array.isArray(parsed.concreteDrills)
+          ? parsed.concreteDrills.filter((d): d is string => typeof d === 'string').slice(0, 4)
+          : [],
+        encouragement:
+          parsed.encouragement ||
+          'Her gün kısa ama düzenli tekrar yaparak aynı hatayı ikinci kez yapmamaya odaklan.',
+        generatedAt: Date.now(),
+        modelUsed: res.modelUsed,
+      };
+    } catch {
+      return null;
+    }
   },
 };

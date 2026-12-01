@@ -35,11 +35,15 @@ export interface AppNavigationTarget {
   subTab?: string;
   blunderId?: string;
   blunderCategory?: MistakeCategory | 'all';
+  openingName?: string;
+  autoFetchLichess?: boolean;
 }
 
 interface GameDiagnosisProps {
   onNavigate?: (target: AppNavigationTarget) => void;
   onDataChange?: () => void;
+  autoFetchLichess?: boolean;
+  navNonce?: number;
 }
 
 const SAMPLE_PGN = `[Event "Örnek Hızlı Maç"]
@@ -53,7 +57,10 @@ const SAMPLE_PGN = `[Event "Örnek Hızlı Maç"]
 
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3 Nf6 5. O-O d6 6. Bg5 h6 7. Bh4 g5 8. Bg3 Bg4 9. c3 Nh5 10. Qb3 Nxg3 11. Bxf7+ Kf8 12. hxg3 Bxf3 13. gxf3 Qf6 14. Qxb7 Kxf7 15. Qxc6 Qxf3 16. Qd5+ Kg6 17. Qe6+ Kh5 18. Qh3+ Kg6 19. Qe6+ Qf6 20. Qxf6+ Kxf6 0-1`;
 
-function getNavigationForWeakness(insight: WeaknessInsight): {
+function getNavigationForWeakness(
+  insight: WeaknessInsight,
+  problemOpeningName?: string
+): {
   label: string;
   target: AppNavigationTarget;
 } {
@@ -86,7 +93,7 @@ function getNavigationForWeakness(insight: WeaknessInsight): {
     case 'coach':
       return {
         label: 'Açılış Okulunda Çalış',
-        target: { tab: 'coach' },
+        target: { tab: 'coach', openingName: problemOpeningName },
       };
     default:
       return {
@@ -99,10 +106,14 @@ function getNavigationForWeakness(insight: WeaknessInsight): {
 export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
   onNavigate,
   onDataChange,
+  autoFetchLichess,
+  navNonce,
 }) => {
-  const [importMode, setImportMode] = useState<'lichess' | 'pgn'>('pgn');
+  const [importMode, setImportMode] = useState<'lichess' | 'pgn'>(() =>
+    autoFetchLichess ? 'lichess' : 'pgn'
+  );
   const [lichessUser, setLichessUser] = useState<string>(
-    () => localStorage.getItem('satranc_last_lichess_user') || ''
+    () => userRepository.getLichessUsername()
   );
   const [lichessCount, setLichessCount] = useState<3 | 5>(3);
   const [pgnText, setPgnText] = useState<string>('');
@@ -119,6 +130,7 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
   const [blunders, setBlunders] = useState(() => blunderBookService.getAll());
 
   const abortRef = useRef<AbortController | null>(null);
+  const lastAutoNonceRef = useRef<number>(-1);
 
   useEffect(() => {
     return () => {
@@ -141,12 +153,11 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
     abortRef.current?.abort();
   };
 
-  const handleAnalyzeLichess = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanUser = lichessUser.trim();
+  const runLichessAnalysis = async (usernameToRun: string) => {
+    const cleanUser = usernameToRun.trim();
     if (!cleanUser || isAnalyzing) return;
 
-    localStorage.setItem('satranc_last_lichess_user', cleanUser);
+    userRepository.setLichessUsername(cleanUser);
     setErrorMsg(null);
     setStatusBanner(null);
     setIsAnalyzing(true);
@@ -186,6 +197,24 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
       setProgress(null);
       abortRef.current = null;
     }
+  };
+
+  useEffect(() => {
+    if (!autoFetchLichess) return;
+    const nonce = navNonce ?? 0;
+    if (lastAutoNonceRef.current === nonce) return;
+    lastAutoNonceRef.current = nonce;
+
+    const storedUser = userRepository.getLichessUsername() || lichessUser;
+    if (!storedUser.trim()) return;
+    setLichessUser(storedUser);
+    setImportMode('lichess');
+    void runLichessAnalysis(storedUser);
+  }, [autoFetchLichess, navNonce]);
+
+  const handleAnalyzeLichess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runLichessAnalysis(lichessUser);
   };
 
   const handleAnalyzePgn = async (e: React.FormEvent) => {
@@ -499,7 +528,7 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
             ) : (
               <div className="space-y-3">
                 {profile.topWeaknesses.map((w, idx) => {
-                  const action = getNavigationForWeakness(w);
+                  const action = getNavigationForWeakness(w, profile.problemOpenings[0]?.openingName);
                   return (
                     <div
                       key={w.category}
@@ -562,12 +591,14 @@ export const GameDiagnosis: React.FC<GameDiagnosisProps> = ({
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {profile.problemOpenings.map((op) => (
-                    <span
+                    <button
                       key={op.openingName}
-                      className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200"
+                      type="button"
+                      onClick={() => onNavigate?.({ tab: 'coach', openingName: op.openingName })}
+                      className="rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition"
                     >
-                      {op.openingName} ({op.mistakeCount} hata)
-                    </span>
+                      {op.openingName} ({op.mistakeCount} hata) →
+                    </button>
                   ))}
                 </div>
               </div>

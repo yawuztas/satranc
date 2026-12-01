@@ -20,6 +20,7 @@ import {
 } from '../utils/boardFeatureExtractor';
 import {
   findOpeningByMoves,
+  findOpeningByName,
   getBranchDirectory,
   getPreviewLine,
   OPENING_CATALOG,
@@ -108,7 +109,15 @@ const QUICK_COACH_PROMPTS = [
   'Hangi tuzağa dikkat etmeliyim?',
 ];
 
-export const TeacherWorkspace: React.FC = () => {
+interface TeacherWorkspaceProps {
+  initialOpeningName?: string;
+  navNonce?: number;
+}
+
+export const TeacherWorkspace: React.FC<TeacherWorkspaceProps> = ({
+  initialOpeningName,
+  navNonce,
+}) => {
   const [workspaceTab, setWorkspaceTab] = useState<'coach' | 'library'>('coach');
   const [coachPanelTab, setCoachPanelTab] = useState<CoachPanelTab>('tree');
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => favoritesService.getAll());
@@ -342,6 +351,18 @@ export const TeacherWorkspace: React.FC = () => {
     setWorkspaceTab('coach');
     soundManager.playMove();
   }, []);
+
+  const lastLoadedOpeningRef = useRef<string>('');
+  useEffect(() => {
+    if (!initialOpeningName) return;
+    const key = `${navNonce ?? 0}::${initialOpeningName}`;
+    if (lastLoadedOpeningRef.current === key) return;
+    lastLoadedOpeningRef.current = key;
+    const match = findOpeningByName(initialOpeningName);
+    if (match) {
+      handleStudyOpening(match.moves);
+    }
+  }, [initialOpeningName, navNonce, handleStudyOpening]);
 
   // 1D. Auto-Play Preview Mode ("Açılışın Devamını İzle" <-> "İlk Haline Dön")
   const startPreview = useCallback(

@@ -20,6 +20,7 @@ export interface UserDataSnapshot {
   dailyCompleted: DailyCompletionRecord | null;
   activityDates?: string[];
   dailyActivity?: DailyActivityStats | null;
+  lichessUsername?: string | null;
 }
 
 export function createEmptySnapshot(): UserDataSnapshot {
@@ -30,6 +31,7 @@ export function createEmptySnapshot(): UserDataSnapshot {
     dailyCompleted: null,
     activityDates: [],
     dailyActivity: null,
+    lichessUsername: null,
   };
 }
 
@@ -224,6 +226,9 @@ export function mergeUserDataSnapshots(
     dailyActivity = cloud.dailyActivity ?? local.dailyActivity ?? null;
   }
 
+  const lichessUsername =
+    local.lichessUsername?.trim() || cloud.lichessUsername?.trim() || null;
+
   return {
     blunders: mergedBlunders,
     games: mergedGames,
@@ -231,5 +236,6 @@ export function mergeUserDataSnapshots(
     dailyCompleted,
     activityDates,
     dailyActivity,
+    lichessUsername,
   };
 }

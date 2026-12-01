@@ -92,6 +92,11 @@ export async function loadCloudSnapshot(uid: string): Promise<UserDataSnapshot> 
     };
   }
 
+  const lichessUsername =
+    typeof profileData?.lichessUsername === 'string' && profileData.lichessUsername.trim()
+      ? profileData.lichessUsername.trim()
+      : null;
+
   return {
     blunders,
     games,
@@ -99,6 +104,7 @@ export async function loadCloudSnapshot(uid: string): Promise<UserDataSnapshot> 
     dailyCompleted,
     activityDates,
     dailyActivity,
+    lichessUsername,
   };
 }
 
@@ -129,6 +135,7 @@ export async function saveCloudSlice(
       dailyCompleted: stripUndefinedDeep(snapshot.dailyCompleted),
       activityDates: snapshot.activityDates || [],
       dailyActivity: stripUndefinedDeep(snapshot.dailyActivity ?? null),
+      lichessUsername: snapshot.lichessUsername ?? null,
       displayName: profileMeta?.displayName ?? null,
       email: profileMeta?.email ?? null,
       updatedAt,
