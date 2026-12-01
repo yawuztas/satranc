@@ -6,11 +6,20 @@ export interface DailyCompletionRecord {
   stepIds: string[];
 }
 
+export interface DailyActivityStats {
+  dateKey: string;
+  blundersSolved: number;
+  gamesAnalyzed: number;
+  practiceGamesPlayed: number;
+}
+
 export interface UserDataSnapshot {
   blunders: UserBlunderRecord[];
   games: AnalyzedGameSummary[];
   favoriteOpeningIds: string[];
   dailyCompleted: DailyCompletionRecord | null;
+  activityDates?: string[];
+  dailyActivity?: DailyActivityStats | null;
 }
 
 export function createEmptySnapshot(): UserDataSnapshot {
@@ -19,6 +28,8 @@ export function createEmptySnapshot(): UserDataSnapshot {
     games: [],
     favoriteOpeningIds: [],
     dailyCompleted: null,
+    activityDates: [],
+    dailyActivity: null,
   };
 }
 
@@ -177,10 +188,48 @@ export function mergeUserDataSnapshots(
     dailyCompleted = cloud.dailyCompleted ?? local.dailyCompleted ?? null;
   }
 
+  // 5. Merge study activity dates (latest 90 distinct days)
+  const activityDates = Array.from(
+    new Set([...(cloud.activityDates || []), ...(local.activityDates || [])].filter(Boolean))
+  )
+    .sort()
+    .slice(-90);
+
+  // 6. Merge daily activity counters
+  let dailyActivity: DailyActivityStats | null = null;
+  if (cloud.dailyActivity && local.dailyActivity) {
+    if (cloud.dailyActivity.dateKey === local.dailyActivity.dateKey) {
+      dailyActivity = {
+        dateKey: cloud.dailyActivity.dateKey,
+        blundersSolved: Math.max(
+          cloud.dailyActivity.blundersSolved || 0,
+          local.dailyActivity.blundersSolved || 0
+        ),
+        gamesAnalyzed: Math.max(
+          cloud.dailyActivity.gamesAnalyzed || 0,
+          local.dailyActivity.gamesAnalyzed || 0
+        ),
+        practiceGamesPlayed: Math.max(
+          cloud.dailyActivity.practiceGamesPlayed || 0,
+          local.dailyActivity.practiceGamesPlayed || 0
+        ),
+      };
+    } else {
+      dailyActivity =
+        cloud.dailyActivity.dateKey >= local.dailyActivity.dateKey
+          ? cloud.dailyActivity
+          : local.dailyActivity;
+    }
+  } else {
+    dailyActivity = cloud.dailyActivity ?? local.dailyActivity ?? null;
+  }
+
   return {
     blunders: mergedBlunders,
     games: mergedGames,
     favoriteOpeningIds,
     dailyCompleted,
+    activityDates,
+    dailyActivity,
   };
 }

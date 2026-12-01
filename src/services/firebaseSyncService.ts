@@ -8,6 +8,7 @@ import type {
 import {
   createEmptySnapshot,
   stripUndefinedDeep,
+  type DailyActivityStats,
   type DailyCompletionRecord,
   type UserDataSnapshot,
 } from '../utils/userDataMerge';
@@ -65,11 +66,39 @@ export async function loadCloudSnapshot(uid: string): Promise<UserDataSnapshot> 
     };
   }
 
+  const activityDates: string[] = Array.isArray(profileData?.activityDates)
+    ? profileData.activityDates.filter((d: unknown): d is string => typeof d === 'string')
+    : [];
+
+  let dailyActivity: DailyActivityStats | null = null;
+  if (
+    profileData?.dailyActivity &&
+    typeof profileData.dailyActivity.dateKey === 'string'
+  ) {
+    dailyActivity = {
+      dateKey: profileData.dailyActivity.dateKey,
+      blundersSolved:
+        typeof profileData.dailyActivity.blundersSolved === 'number'
+          ? profileData.dailyActivity.blundersSolved
+          : 0,
+      gamesAnalyzed:
+        typeof profileData.dailyActivity.gamesAnalyzed === 'number'
+          ? profileData.dailyActivity.gamesAnalyzed
+          : 0,
+      practiceGamesPlayed:
+        typeof profileData.dailyActivity.practiceGamesPlayed === 'number'
+          ? profileData.dailyActivity.practiceGamesPlayed
+          : 0,
+    };
+  }
+
   return {
     blunders,
     games,
     favoriteOpeningIds,
     dailyCompleted,
+    activityDates,
+    dailyActivity,
   };
 }
 
@@ -98,6 +127,8 @@ export async function saveCloudSlice(
     payload = {
       favoriteOpeningIds: snapshot.favoriteOpeningIds,
       dailyCompleted: stripUndefinedDeep(snapshot.dailyCompleted),
+      activityDates: snapshot.activityDates || [],
+      dailyActivity: stripUndefinedDeep(snapshot.dailyActivity ?? null),
       displayName: profileMeta?.displayName ?? null,
       email: profileMeta?.email ?? null,
       updatedAt,

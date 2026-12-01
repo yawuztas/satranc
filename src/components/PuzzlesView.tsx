@@ -3,16 +3,26 @@ import { TrapTrainer } from './TrapTrainer';
 import { BlunderBook } from './BlunderBook';
 import { GameDiagnosis, type AppNavigationTarget } from './GameDiagnosis';
 import { blunderBookService } from '../services/blunderBookService';
+import type { MistakeCategory } from '../utils/spacedRepetition';
 import { Skull, BookOpen, Activity } from 'lucide-react';
 
 export type PuzzlesSubTab = 'traps' | 'blunders' | 'diagnosis';
 
 interface PuzzlesViewProps {
   initialSubTab?: PuzzlesSubTab;
+  initialBlunderId?: string;
+  initialBlunderCategory?: MistakeCategory | 'all';
+  navNonce?: number;
   onNavigate?: (target: AppNavigationTarget) => void;
 }
 
-export const PuzzlesView: React.FC<PuzzlesViewProps> = ({ initialSubTab, onNavigate }) => {
+export const PuzzlesView: React.FC<PuzzlesViewProps> = ({
+  initialSubTab,
+  initialBlunderId,
+  initialBlunderCategory,
+  navNonce,
+  onNavigate,
+}) => {
   const [subTab, setSubTab] = useState<PuzzlesSubTab>(initialSubTab || 'traps');
   const [dueCount, setDueCount] = useState<number>(() => blunderBookService.getDueCount());
   const [totalCount, setTotalCount] = useState<number>(() => blunderBookService.getCount());
@@ -101,7 +111,14 @@ export const PuzzlesView: React.FC<PuzzlesViewProps> = ({ initialSubTab, onNavig
 
       <div className="flex-1">
         {subTab === 'traps' && <TrapTrainer />}
-        {subTab === 'blunders' && <BlunderBook onDataChange={refreshCounts} />}
+        {subTab === 'blunders' && (
+          <BlunderBook
+            initialBlunderId={initialBlunderId}
+            initialCategory={initialBlunderCategory}
+            navNonce={navNonce}
+            onDataChange={refreshCounts}
+          />
+        )}
         {subTab === 'diagnosis' && (
           <GameDiagnosis onNavigate={onNavigate} onDataChange={refreshCounts} />
         )}

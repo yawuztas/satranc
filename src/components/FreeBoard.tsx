@@ -5,6 +5,7 @@ import { Chessboard } from './Chessboard';
 import { EvaluationBar } from './EvaluationBar';
 import { stockfishService } from '../services/stockfishService';
 import { blunderBookService } from '../services/blunderBookService';
+import { userRepository } from '../services/userRepository';
 import { findOpeningByMoves, getBranchDirectory } from '../data/openingsDatabase';
 import { extractBoardFeatures } from '../utils/boardFeatureExtractor';
 import { classifyMistakeCategory } from '../utils/spacedRepetition';
@@ -218,6 +219,19 @@ export const FreeBoard: React.FC = () => {
 
     return () => window.clearInterval(interval);
   }, [timeControl, clockStarted, isGameEnded]);
+
+  // Credit daily practice step automatically when finishing a real game in FreeBoard
+  const practiceLoggedRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!isGameEnded) {
+      practiceLoggedRef.current = false;
+      return;
+    }
+    if (records.length >= 4 && !practiceLoggedRef.current) {
+      practiceLoggedRef.current = true;
+      userRepository.recordPracticeSession();
+    }
+  }, [isGameEnded, records.length]);
 
   // Bot & Background Move-Scoring / Live Eval Effect (Single Conflict-Free Stockfish Pipeline)
   useEffect(() => {
@@ -451,6 +465,10 @@ export const FreeBoard: React.FC = () => {
       category,
       source: 'free-board',
     });
+    if (!practiceLoggedRef.current) {
+      practiceLoggedRef.current = true;
+      userRepository.recordPracticeSession();
+    }
     setBlunderSaved(true);
     soundManager.playSuccess();
   };

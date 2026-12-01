@@ -33,6 +33,15 @@ import {
   stripUndefinedDeep,
   type UserDataSnapshot,
 } from '../src/utils/userDataMerge.ts';
+import {
+  computeStudyStreak,
+  computeColorSplit,
+  computeGamePhaseBreakdown,
+  pickSpotlightBlunder,
+  computeAutoCompletedStepIds,
+  buildCoachNarrative,
+  getCoachingPrescription,
+} from '../src/utils/coachAnalytics.ts';
 
 const VALID_SQUARE = /^[a-h][1-8]$/;
 
@@ -954,5 +963,217 @@ test('mergeUserDataSnapshots & stripUndefinedDeep: deduplicates cleanly without 
   assert.deepEqual(merged.dailyCompleted, {
     dateKey: '2026-11-28',
     stepIds: ['step-sm2', 'step-weakness'],
+  });
+});
+
+test('coachAnalytics: computes study streak, color split, phase breakdown, spotlight blunder, auto-completion & narrative', () => {
+  const fixedNow = new Date(2026, 11, 1, 18, 0, 0).getTime(); // 2026-12-01 local
+  const streak = computeStudyStreak(['2026-11-29', '2026-11-30', '2026-12-01'], fixedNow);
+  assert.equal(streak.currentStreak, 3);
+  assert.equal(streak.totalActiveDays, 3);
+  assert.equal(streak.last7Days.length, 7);
+  assert.equal(streak.last7Days[6].isToday, true);
+  assert.equal(streak.last7Days[6].active, true);
+
+  // Yesterday-only keeps streak alive, broken streak resets to 0
+  assert.equal(computeStudyStreak(['2026-11-29', '2026-11-30'], fixedNow).currentStreak, 2);
+  assert.equal(computeStudyStreak(['2026-11-28'], fixedNow).currentStreak, 0);
+
+  const sampleGames = [
+    {
+      id: 'g_w1',
+      userId: 'u1',
+      source: 'pgn' as const,
+      playedAt: fixedNow - 10_000,
+      analyzedAt: fixedNow - 5_000,
+      playerColor: 'white' as const,
+      openingName: 'İtalyan Açılışı',
+      result: 'win' as const,
+      accuracyPercent: 84,
+      totalMoves: 25,
+      blunderCount: 1,
+      mistakeCount: 0,
+      categoryCounts: {
+        'hanging-piece': 1,
+        'missed-tactic': 0,
+        opening: 0,
+        'king-safety': 0,
+        endgame: 0,
+        positional: 0,
+      },
+    },
+    {
+      id: 'g_b1',
+      userId: 'u1',
+      source: 'pgn' as const,
+      playedAt: fixedNow - 5_000,
+      analyzedAt: fixedNow - 1_000,
+      playerColor: 'black' as const,
+      openingName: 'Sicilya Savunması',
+      result: 'loss' as const,
+      accuracyPercent: 66,
+      totalMoves: 22,
+      blunderCount: 2,
+      mistakeCount: 1,
+      categoryCounts: {
+        'hanging-piece': 1,
+        'missed-tactic': 0,
+        opening: 2,
+        'king-safety': 0,
+        endgame: 0,
+        positional: 0,
+      },
+    },
+  ];
+
+  const colorSplit = computeColorSplit(sampleGames);
+  assert.equal(colorSplit.white.avgAccuracy, 84);
+  assert.equal(colorSplit.black.avgAccuracy, 66);
+  assert.equal(colorSplit.black.mistakesPerGame, 3);
+
+  const phases = computeGamePhaseBreakdown(sampleGames, []);
+  assert.equal(phases.total, 4);
+  assert.equal(phases.weakestPhase?.phase, 'opening');
+
+  const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const spotlight = pickSpotlightBlunder(
+    [
+      {
+        id: 'bl_1',
+        userId: 'u1',
+        fen,
+        historyMoves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
+        playedSan: 'Nd4',
+        bestMoveSan: 'Nf6',
+        cpLoss: 240,
+        openingName: 'İtalyan Açılışı',
+        explanation: 'At f6 gelişimi bekleniyordu.',
+        category: 'hanging-piece',
+        source: 'pgn',
+        sourceGameIds: ['g_b1'],
+        occurrenceCount: 2,
+        createdAt: fixedNow - 2000,
+        lastOccurredAt: fixedNow - 1000,
+        nextReviewAt: fixedNow - 100,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        streak: 0,
+        solveCount: 0,
+        failCount: 0,
+        isMastered: false,
+      },
+    ],
+    fixedNow
+  );
+  assert.ok(spotlight);
+  assert.equal(spotlight.orientation, 'black');
+  assert.deepEqual(spotlight.playedArrow, ['c6', 'd4', 'red']);
+  assert.deepEqual(spotlight.bestArrow, ['g8', 'f6', 'green']);
+
+  const plan = buildDailyTrainingPlan({
+    games: sampleGames,
+    blunders: [spotlight.blunder],
+    dailyOpeningName: 'İtalyan Açılışı',
+    dailyGambitName: 'Muzio Gambiti',
+    now: fixedNow,
+  });
+  const autoDone = computeAutoCompletedStepIds(plan, {
+    dateKey: plan.dateKey,
+    blundersSolved: 3,
+    gamesAnalyzed: 1,
+    practiceGamesPlayed: 1,
+  });
+  assert.ok(autoDone.includes('step-sm2-review'));
+  assert.ok(autoDone.includes('step-apply-practice'));
+
+  const rx = getCoachingPrescription('hanging-piece');
+  assert.equal(rx.howToFixSteps.length, 3);
+
+  const narrative = buildCoachNarrative({
+    displayName: 'Necdet',
+    diagnosis: plan.diagnosis,
+    colorSplit,
+    phaseBreakdown: phases,
+    dueBlunderCount: 1,
+  });
+  assert.ok(narrative.body.includes('Necdet'));
+  assert.ok(narrative.body.includes('Siyah'));
+});
+
+test('LocalUserRepository & mergeUserDataSnapshots: automatically tracks and merges activityDates and dailyActivity', () => {
+  const map = new Map<string, string>();
+  const memStorage: KeyValueStorage = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+
+  const repo = new LocalUserRepository(memStorage, 'necdet');
+  const t0 = new Date(2026, 11, 1, 14, 0, 0).getTime();
+  const saved = repo.saveBlunder(
+    {
+      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
+      historyMoves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
+      playedSan: 'Nd4',
+      bestMoveSan: 'Nf6',
+      openingName: 'İtalyan Açılışı',
+      explanation: 'Test',
+      gameId: 'g1',
+    },
+    t0
+  );
+  repo.recordBlunderAttempt(saved.id, true, 1200, t0 + 1000);
+  repo.saveAnalyzedGame({
+    id: 'g1',
+    source: 'pgn',
+    playedAt: t0,
+    analyzedAt: t0 + 2000,
+    playerColor: 'black',
+    openingName: 'İtalyan Açılışı',
+    accuracyPercent: 80,
+    totalMoves: 20,
+    blunderCount: 1,
+    mistakeCount: 0,
+    categoryCounts: {
+      'hanging-piece': 1,
+      'missed-tactic': 0,
+      opening: 0,
+      'king-safety': 0,
+      endgame: 0,
+      positional: 0,
+    },
+  });
+  repo.recordPracticeSession(t0 + 3000);
+
+  const daily = repo.getDailyActivity('2026-12-01');
+  assert.equal(daily.blundersSolved, 1);
+  assert.equal(daily.gamesAnalyzed, 1);
+  assert.equal(daily.practiceGamesPlayed, 1);
+  assert.deepEqual(repo.getActivityDates(), ['2026-12-01']);
+
+  const cloud: UserDataSnapshot = {
+    blunders: [],
+    games: [],
+    favoriteOpeningIds: [],
+    dailyCompleted: null,
+    activityDates: ['2026-11-30'],
+    dailyActivity: {
+      dateKey: '2026-12-01',
+      blundersSolved: 2,
+      gamesAnalyzed: 0,
+      practiceGamesPlayed: 0,
+    },
+  };
+  const merged = mergeUserDataSnapshots(cloud, repo.exportSnapshot(), 'necdet');
+  assert.deepEqual(merged.activityDates, ['2026-11-30', '2026-12-01']);
+  assert.deepEqual(merged.dailyActivity, {
+    dateKey: '2026-12-01',
+    blundersSolved: 2,
+    gamesAnalyzed: 1,
+    practiceGamesPlayed: 1,
   });
 });

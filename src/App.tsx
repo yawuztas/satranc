@@ -8,6 +8,7 @@ import { AcademyView, type AcademySubTab } from './components/AcademyView';
 import { PuzzlesView, type PuzzlesSubTab } from './components/PuzzlesView';
 import { SettingsView } from './components/SettingsView';
 import type { AppNavigationTarget } from './components/GameDiagnosis';
+import type { MistakeCategory } from './utils/spacedRepetition';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AuthModal } from './components/AuthModal';
 
@@ -20,14 +21,19 @@ function AppShell() {
   const [subTabHint, setSubTabHint] = useState<{
     academy?: AcademySubTab;
     puzzles?: PuzzlesSubTab;
-  }>({});
+    blunderId?: string;
+    blunderCategory?: MistakeCategory | 'all';
+    navNonce: number;
+  }>({ navNonce: 0 });
 
   const handleNavigate = useCallback((target: AppNavigationTarget) => {
-    if (target.tab === 'academy' && target.subTab) {
-      setSubTabHint((prev) => ({ ...prev, academy: target.subTab as AcademySubTab }));
-    } else if (target.tab === 'puzzles' && target.subTab) {
-      setSubTabHint((prev) => ({ ...prev, puzzles: target.subTab as PuzzlesSubTab }));
-    }
+    setSubTabHint((prev) => ({
+      academy: target.tab === 'academy' && target.subTab ? (target.subTab as AcademySubTab) : prev.academy,
+      puzzles: target.tab === 'puzzles' && target.subTab ? (target.subTab as PuzzlesSubTab) : prev.puzzles,
+      blunderId: target.blunderId,
+      blunderCategory: target.blunderCategory ?? 'all',
+      navNonce: prev.navNonce + 1,
+    }));
     setCurrentTab(target.tab);
   }, []);
 
@@ -43,12 +49,23 @@ function AppShell() {
       {/* Main Content Area */}
       <main className="app-main flex-1 flex flex-col justify-start">
         <ErrorBoundary key={dataRevision}>
-          {currentTab === 'today' && <TodayDashboard onNavigate={handleNavigate} />}
+          {currentTab === 'today' && (
+            <TodayDashboard
+              onNavigate={handleNavigate}
+              onOpenAuth={() => setAuthModalOpen(true)}
+            />
+          )}
           {currentTab === 'coach' && <TeacherWorkspace />}
           {currentTab === 'free' && <FreeBoard />}
           {currentTab === 'academy' && <AcademyView initialSubTab={subTabHint.academy} />}
           {currentTab === 'puzzles' && (
-            <PuzzlesView initialSubTab={subTabHint.puzzles} onNavigate={handleNavigate} />
+            <PuzzlesView
+              initialSubTab={subTabHint.puzzles}
+              initialBlunderId={subTabHint.blunderId}
+              initialBlunderCategory={subTabHint.blunderCategory}
+              navNonce={subTabHint.navNonce}
+              onNavigate={handleNavigate}
+            />
           )}
           {currentTab === 'settings' && <SettingsView onOpenAuth={() => setAuthModalOpen(true)} />}
         </ErrorBoundary>

@@ -27,15 +27,25 @@ import {
 } from 'lucide-react';
 
 interface BlunderBookProps {
+  initialBlunderId?: string;
+  initialCategory?: MistakeCategory | 'all';
+  navNonce?: number;
   onDataChange?: () => void;
 }
 
-export const BlunderBook: React.FC<BlunderBookProps> = ({ onDataChange }) => {
+export const BlunderBook: React.FC<BlunderBookProps> = ({
+  initialBlunderId,
+  initialCategory,
+  navNonce,
+  onDataChange,
+}) => {
   const [blunders, setBlunders] = useState<BlunderRecord[]>(() => blunderBookService.getAll());
   const [queueFilter, setQueueFilter] = useState<'due' | 'all'>(() =>
     blunderBookService.getDueCount() > 0 ? 'due' : 'all'
   );
-  const [categoryFilter, setCategoryFilter] = useState<MistakeCategory | 'all'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<MistakeCategory | 'all'>(
+    initialCategory ?? 'all'
+  );
 
   const dueBlunders = useMemo(() => blunders.filter((b) => isDueForReview(b)), [blunders]);
   const filteredBlunders = useMemo(() => {
@@ -46,8 +56,31 @@ export const BlunderBook: React.FC<BlunderBookProps> = ({ onDataChange }) => {
 
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     const initial = blunderBookService.getAll();
+    if (initialBlunderId && initial.some((b) => b.id === initialBlunderId)) {
+      return initialBlunderId;
+    }
     return initial[0]?.id || null;
   });
+
+  useEffect(() => {
+    const latest = blunderBookService.getAll();
+    setBlunders(latest);
+    if (initialCategory !== undefined) {
+      setCategoryFilter(initialCategory);
+    }
+    if (initialBlunderId) {
+      const target = latest.find((b) => b.id === initialBlunderId);
+      if (target) {
+        setSelectedId(target.id);
+        if (!isDueForReview(target)) {
+          setQueueFilter('all');
+        }
+      }
+    } else if (initialCategory && initialCategory !== 'all') {
+      const hasDueInCat = latest.some((b) => b.category === initialCategory && isDueForReview(b));
+      setQueueFilter(hasDueInCat ? 'due' : 'all');
+    }
+  }, [initialBlunderId, initialCategory, navNonce]);
 
   const selectedBlunder = useMemo(() => {
     if (selectedId) {

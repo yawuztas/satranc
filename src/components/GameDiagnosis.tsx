@@ -11,6 +11,7 @@ import {
 } from '../services/gameAnalyzerService';
 import { userRepository, type AnalyzedGameSummary } from '../services/userRepository';
 import { blunderBookService } from '../services/blunderBookService';
+import type { MistakeCategory } from '../utils/spacedRepetition';
 import type { TabType } from './Navbar';
 import {
   Activity,
@@ -32,6 +33,8 @@ import {
 export interface AppNavigationTarget {
   tab: TabType;
   subTab?: string;
+  blunderId?: string;
+  blunderCategory?: MistakeCategory | 'all';
 }
 
 interface GameDiagnosisProps {
@@ -57,7 +60,11 @@ function getNavigationForWeakness(insight: WeaknessInsight): {
   if (insight.dueBlunderCount > 0) {
     return {
       label: `Hata Defterinde Çöz (${insight.dueBlunderCount})`,
-      target: { tab: 'puzzles', subTab: 'blunders' },
+      target: {
+        tab: 'puzzles',
+        subTab: 'blunders',
+        blunderCategory: insight.category,
+      },
     };
   }
   switch (insight.meta.academyTab) {

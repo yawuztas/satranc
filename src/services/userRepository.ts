@@ -9,6 +9,7 @@ import {
   type SpacedRepetitionState,
 } from '../utils/spacedRepetition.ts';
 import type {
+  DailyActivityStats,
   DailyCompletionRecord,
   UserDataSnapshot,
 } from '../utils/userDataMerge.ts';
@@ -100,6 +101,10 @@ export interface UserRepository {
   getDailyCompletedSteps(dateKey: string): string[];
   setDailyCompletedSteps(dateKey: string, stepIds: string[]): void;
 
+  getActivityDates(): string[];
+  getDailyActivity(dateKey: string): DailyActivityStats;
+  recordPracticeSession(now?: number): void;
+
   exportSnapshot(userId?: string): UserDataSnapshot;
   replaceSnapshot(snapshot: UserDataSnapshot, userId?: string): void;
   clearSnapshot(userId?: string): void;
@@ -112,12 +117,21 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
+export function getLocalDateKey(now: number = Date.now()): string {
+  const d = new Date(now);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export const DEFAULT_GUEST_USER_ID = 'local-guest';
 const LEGACY_KEYS = {
   blunders: 'satranc_blunder_records',
   favorites: 'satranc_favorite_openings_v1',
   games: 'satranc_analyzed_games_v1',
   daily: 'satranc_daily_completed_v1',
+  activity: 'satranc_activity_v1',
 } as const;
 
 function getScopedKeys(userId: string) {
@@ -129,6 +143,7 @@ function getScopedKeys(userId: string) {
     favorites: `satranc_u_${userId}_favorites`,
     games: `satranc_u_${userId}_games`,
     daily: `satranc_u_${userId}_daily`,
+    activity: `satranc_u_${userId}_activity`,
   };
 }
 
@@ -351,6 +366,10 @@ export class LocalUserRepository implements UserRepository {
     };
     list[idx] = updated;
     this.writeJson(this.keys().blunders, list);
+    if (success) {
+      this.recordActivity('blunder-solved', now, false);
+      this.notifyMutation('profile');
+    }
     this.notifyMutation('blunders');
     return updated;
   }
@@ -409,6 +428,8 @@ export class LocalUserRepository implements UserRepository {
       list.unshift(full);
     }
     this.writeJson(this.keys().games, list.slice(0, 50));
+    this.recordActivity('game-analyzed', full.analyzedAt || Date.now(), false);
+    this.notifyMutation('profile');
     this.notifyMutation('games');
     return full;
   }
@@ -452,15 +473,116 @@ export class LocalUserRepository implements UserRepository {
       dateKey,
       stepIds: deduped,
     });
+    if (deduped.length > 0) {
+      this.recordActivity('step-done', Date.now(), false);
+    }
     this.notifyMutation('profile');
   }
 
+  private readActivityStateForUser(targetUserId: string): {
+    activityDates: string[];
+    dailyActivity: DailyActivityStats | null;
+  } {
+    const raw = this.readJson<{
+      activityDates?: unknown;
+      dailyActivity?: unknown;
+    } | null>(this.keys(targetUserId).activity, null);
+
+    const activityDates = Array.isArray(raw?.activityDates)
+      ? Array.from(
+          new Set(
+            raw.activityDates.filter((d): d is string => typeof d === 'string' && d.length >= 10)
+          )
+        )
+          .sort()
+          .slice(-90)
+      : [];
+
+    let dailyActivity: DailyActivityStats | null = null;
+    if (raw?.dailyActivity && typeof raw.dailyActivity === 'object') {
+      const da = raw.dailyActivity as Record<string, unknown>;
+      if (typeof da.dateKey === 'string') {
+        dailyActivity = {
+          dateKey: da.dateKey,
+          blundersSolved: typeof da.blundersSolved === 'number' ? da.blundersSolved : 0,
+          gamesAnalyzed: typeof da.gamesAnalyzed === 'number' ? da.gamesAnalyzed : 0,
+          practiceGamesPlayed:
+            typeof da.practiceGamesPlayed === 'number' ? da.practiceGamesPlayed : 0,
+        };
+      }
+    }
+
+    return { activityDates, dailyActivity };
+  }
+
+  private recordActivity(
+    kind: 'blunder-solved' | 'game-analyzed' | 'practice-game' | 'step-done',
+    now: number = Date.now(),
+    emitProfileMutation: boolean = true
+  ): void {
+    const dateKey = getLocalDateKey(now);
+    const state = this.readActivityStateForUser(this.userId);
+    const nextDates = Array.from(new Set([...state.activityDates, dateKey]))
+      .sort()
+      .slice(-90);
+
+    const prevDaily =
+      state.dailyActivity && state.dailyActivity.dateKey === dateKey
+        ? state.dailyActivity
+        : {
+            dateKey,
+            blundersSolved: 0,
+            gamesAnalyzed: 0,
+            practiceGamesPlayed: 0,
+          };
+
+    const nextDaily: DailyActivityStats = {
+      dateKey,
+      blundersSolved: prevDaily.blundersSolved + (kind === 'blunder-solved' ? 1 : 0),
+      gamesAnalyzed: prevDaily.gamesAnalyzed + (kind === 'game-analyzed' ? 1 : 0),
+      practiceGamesPlayed: prevDaily.practiceGamesPlayed + (kind === 'practice-game' ? 1 : 0),
+    };
+
+    this.writeJson(this.keys().activity, {
+      activityDates: nextDates,
+      dailyActivity: nextDaily,
+    });
+
+    if (emitProfileMutation) {
+      this.notifyMutation('profile');
+    }
+  }
+
+  getActivityDates(): string[] {
+    return this.readActivityStateForUser(this.userId).activityDates;
+  }
+
+  getDailyActivity(dateKey: string): DailyActivityStats {
+    const { dailyActivity } = this.readActivityStateForUser(this.userId);
+    if (dailyActivity && dailyActivity.dateKey === dateKey) {
+      return dailyActivity;
+    }
+    return {
+      dateKey,
+      blundersSolved: 0,
+      gamesAnalyzed: 0,
+      practiceGamesPlayed: 0,
+    };
+  }
+
+  recordPracticeSession(now: number = Date.now()): void {
+    this.recordActivity('practice-game', now, true);
+  }
+
   exportSnapshot(userId: string = this.userId): UserDataSnapshot {
+    const activity = this.readActivityStateForUser(userId);
     return {
       blunders: this.readBlundersForUser(userId),
       games: this.readGamesForUser(userId),
       favoriteOpeningIds: this.readFavoritesForUser(userId),
       dailyCompleted: this.readDailyRecordForUser(userId),
+      activityDates: activity.activityDates,
+      dailyActivity: activity.dailyActivity,
     };
   }
 
@@ -474,6 +596,13 @@ export class LocalUserRepository implements UserRepository {
     } else {
       this.storage?.removeItem(keys.daily);
     }
+    const activityDates = snapshot.activityDates || [];
+    const dailyActivity = snapshot.dailyActivity ?? null;
+    if (activityDates.length > 0 || dailyActivity) {
+      this.writeJson(keys.activity, { activityDates, dailyActivity });
+    } else {
+      this.storage?.removeItem(keys.activity);
+    }
   }
 
   clearSnapshot(userId: string = this.userId): void {
@@ -482,6 +611,7 @@ export class LocalUserRepository implements UserRepository {
     this.storage?.removeItem(keys.games);
     this.storage?.removeItem(keys.favorites);
     this.storage?.removeItem(keys.daily);
+    this.storage?.removeItem(keys.activity);
   }
 
   hasAnyData(userId: string = this.userId): boolean {
@@ -490,7 +620,8 @@ export class LocalUserRepository implements UserRepository {
       snap.blunders.length > 0 ||
       snap.games.length > 0 ||
       snap.favoriteOpeningIds.length > 0 ||
-      Boolean(snap.dailyCompleted && snap.dailyCompleted.stepIds.length > 0)
+      Boolean(snap.dailyCompleted && snap.dailyCompleted.stepIds.length > 0) ||
+      Boolean(snap.activityDates && snap.activityDates.length > 0)
     );
   }
 
